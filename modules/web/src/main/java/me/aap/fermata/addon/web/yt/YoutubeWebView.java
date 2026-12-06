@@ -156,8 +156,16 @@ public class YoutubeWebView extends FermataWebView {
 
     @Override
     protected void onDetachedFromWindow() {
+        // Không gọi removeView(overlayView) đồng bộ trong onDetachedFromWindow()
+        // vì ViewGroup cha đang duyệt mChildren để dispatchDetachedFromWindow() -> dễ gây NPE
         if (overlayView != null) {
-            overlayView.detachFromParent();
+            overlayView.stopMonitoring();
+            final YoutubeSignalOverlayView ov = overlayView;
+            mainHandler.post(() -> {
+                if (!isAttachedToWindow()) {
+                    ov.detachFromParent();
+                }
+            });
         }
 
         try {
@@ -186,6 +194,12 @@ public class YoutubeWebView extends FermataWebView {
         }
         isFullScreenRequested = false;
         isProcessingFullScreen = false;
+        mainHandler.post(() -> {
+            try {
+                evaluateJavascript("if (window.__fermataFsRetry) { clearInterval(window.__fermataFsRetry); window.__fermataFsRetry = null; }", null);
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     @Override
