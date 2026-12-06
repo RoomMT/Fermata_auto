@@ -118,7 +118,17 @@ public class MainActivity extends SplitCompatActivityBase
 	@Override
 	protected void onResume() {
 		super.onResume();
-		 activeInstance = this;
+		activeInstance = this;
+		
+	}
+
+	private static void cleanupConflictingApp() {
+		new Thread(() -> {
+			try {
+				Runtime.getRuntime().exec(new String[]{"su", "-c", "am force-stop me.aap.ymusic.auto.hb; am force-stop me.aap.ymusic.auto.ymusic.hb"});
+			} catch (Throwable ignored) {
+			}
+		}).start();
 	}
 
 	@Override

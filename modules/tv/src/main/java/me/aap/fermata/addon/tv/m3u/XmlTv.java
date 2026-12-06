@@ -352,10 +352,12 @@ public class XmlTv implements Closeable {
 		try (InputStream in = status.getFileStream(true)) {
 			createTables(db);
 			db.beginTransaction();
-			parser.parse(in, new XmlHandler(db, idToTrack, nameToTrack, item.getResource().getEpgShift()));
-			db.setTransactionSuccessful();
-		} finally {
-			db.endTransaction();
+			try {
+				parser.parse(in, new XmlHandler(db, idToTrack, nameToTrack, item.getResource().getEpgShift()));
+				db.setTransactionSuccessful();
+			} finally {
+				db.endTransaction();
+			}
 		}
 
 		Log.i("XMLTV has been successfully loaded in ", (System.currentTimeMillis() - time),

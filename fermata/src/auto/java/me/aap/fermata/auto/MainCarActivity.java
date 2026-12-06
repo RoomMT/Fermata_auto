@@ -124,12 +124,30 @@ public class MainCarActivity extends CarActivity implements FermataActivity {
 	}
 
 	@Override
+	public void onStop() {
+		super.onStop();
+		getActivityDelegate().onSuccess(d -> d.getMediaSessionCallback().onCarScreenLeft());
+	}
+
+
+
+	@Override
 	@SuppressWarnings("unchecked")
 	public void onDestroy() {
-		super.onDestroy();
-		getActivityDelegate().onSuccess(MainActivityDelegate::onActivityDestroy)
-				.thenRun(() -> ActivityDelegate.setContextToDelegate(null));
-		delegate = (FutureSupplier<MainActivityDelegate>) NO_DELEGATE;
+		try {
+			super.onDestroy();
+		} catch (Throwable t) {
+			Log.w(t, "MainCarActivity: Suppressed CarActivity.onDestroy NPE");
+		}
+
+		try {
+			getActivityDelegate().onSuccess(MainActivityDelegate::onActivityDestroy)
+					.thenRun(() -> ActivityDelegate.setContextToDelegate(null));
+		} catch (Throwable t) {
+			Log.e(t, "MainCarActivity: Error in delegate destroy");
+		} finally {
+			delegate = (FutureSupplier<MainActivityDelegate>) NO_DELEGATE;
+		}
 	}
 
 	@Override

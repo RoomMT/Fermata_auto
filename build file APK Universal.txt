@@ -1,0 +1,2 @@
+.\gradlew :fermata:packageAutoReleaseUniversalApk -PAPP_ID_SFX=".mazda.hb"
+.\gradlew.bat fermata:packageAutoReleaseUniversalApk "-PAPP_ID_SFX=.mazda.hb"

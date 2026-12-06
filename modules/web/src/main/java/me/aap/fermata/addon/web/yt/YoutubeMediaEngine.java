@@ -58,7 +58,12 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
     private final YoutubeItem prev;
     private final YoutubeItem end;
     private YoutubeItem current;
+    private String currentUrl;
+    private String currentPageUrl;
+    private String qualityUrl;
+    private boolean manualQualitySelected;
     private boolean ignorePause;
+    private boolean fromWeb;
 
     public YoutubeMediaEngine(YoutubeWebView web, MainActivityDelegate a) {
         this.web = web;
@@ -77,6 +82,13 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
     }
 
     void playing(String url) {
+        // A video reopened paused while something else is playing (e.g. music in Fermata): leave that
+        // playback alone and only pause the video, which then plays when it's started from the page
+        if (web.isReopeningPaused() && (cb != null) && cb.isPlaying() && (cb.getEngine() != this)) {
+            web.videoPlaying();
+            return;
+        }
+		fromWeb = true;
         if (BuildConfig.AUTO && web.getAddon().skipAd()) {
             web.loadUrl("javascript:(function() {\n" +
                     "    if (window.fermataAdBlockerActive) return;\n" +
@@ -87,17 +99,19 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
                     "        if (!video) return;\n" +
                     "\n" +
                     "        /* 1. Remove Banners */\n" +
-                    "        var banners = ['.ytp-ad-overlay-container', '.ytp-ad-image-overlay', '.ytp-ad-action-interstitial'];\n" +
+                    "        var banners = ['.ytp-ad-overlay-container', '.ytp-ad-image-overlay', '.ytp-ad-action-interstitial', '.ytp-ad-message-container'];\n" +
                     "        banners.forEach(function(sel) {\n" +
-                    "            document.querySelectorAll(sel).forEach(function(el) { el.style.display = 'none'; });\n" +
+                    "            document.querySelectorAll(sel).forEach(function(el) { if (el.style.display !== 'none') el.style.display = 'none'; });\n" +
                     "        });\n" +
                     "\n" +
                     "        /* 2. Detect Video Ad */\n" +
                     "        var isAd = (document.querySelector('.ad-showing') || document.querySelector('.ad-interrupting') || document.querySelector('.ytp-ad-module video'));\n" +
                     "\n" +
                     "        if (isAd) {\n" +
-                    "            /* Mute during ad */\n" +
-                    "            if (!video.muted) video.muted = true;\n" +
+                    "            /* Jump to end of ad */\n" +
+                    "            if (!isNaN(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.5) {\n" +
+                    "                video.currentTime = video.duration;\n" +
+                    "            }\n" +
                     "\n" +
                     "            /* Try clicking Skip Button */\n" +
                     "            var btn = document.querySelector('.ytp-ad-skip-button') || \n" +
@@ -105,47 +119,83 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
                     "                      document.querySelector('.ytp-skip-ad-button');\n" +
                     "            if (btn) {\n" +
                     "                btn.click();\n" +
-                    "            } else if (!isNaN(video.duration)) {\n" +
-                    "                /* Fallback: Fast Forward */\n" +
-                    "                video.currentTime = video.duration;\n" +
-                    "                video.playbackRate = 16;\n" +
-                    "            }\n" +
-                    "        } else {\n" +
-                    "            /* Unmute when ad is done */\n" +
-                    "            if (video.muted) {\n" +
-                    "                 video.muted = false;\n" +
-                    "                 video.playbackRate = 1;\n" +
                     "            }\n" +
                     "        }\n" +
                     "    }\n" +
                     "\n" +
-                    "    /* 3. Continuous Monitoring */\n" +
-                    "    var observer = new MutationObserver(checkAndSkip);\n" +
-                    "    observer.observe(document.body || document.documentElement, { childList: true, subtree: true });\n" +
+                    "    /* 3. Continuous Monitoring with setInterval (lighter than MutationObserver) */\n" +
+                    "    setInterval(checkAndSkip, 500);\n" +
                     "    checkAndSkip();\n" +
                     "})();");
         }
 
+        String pageUrl = (web != null) ? web.getUrl() : null;
+        if (pageUrl != null && !pageUrl.isEmpty() && !pageUrl.equals("about:blank") && !pageUrl.equals(currentPageUrl)) {
+            currentPageUrl = pageUrl;
+            manualQualitySelected = false;
+        }
+
         if (url.startsWith("blob:"))
             url = url.substring(5);
+        currentUrl = url;
         current = new Current(url);
+
+        if (!web.getAddon().autoHighestQuality() || manualQualitySelected) {
+            qualityUrl = null;
+        } else if (!url.isEmpty() && !url.equals(qualityUrl)) {
+            qualityUrl = url;
+            web.setHighestVideoQuality();
+        }
 
         if (cb != null) {
             cb.setEngine(this);
             cb.onEngineStarted(this);
             cb.forceVideoFocus(); // Trigger AA Focus explicitly
+            cb.onPlay();
         }
-        cb.onPlay();
+        web.videoPlaying();
+		fromWeb = false;
     }
 
     void ended() {
         current = end;
+        currentUrl = null;
+        currentPageUrl = null;
+        qualityUrl = null;
+        manualQualitySelected = false;
         if (cb != null)
             cb.onEngineEnded(this);
-        web.next();
+        //web.next();
+    }
+
+    YoutubeWebView getWebView() {
+        return web;
+    }
+
+    void pageRemoved() {
+        if ((cb != null) && (cb.getEngine() == this)) cb.onStop();
+    }
+
+    void onHome() {
+        current = null;
+        currentUrl = null;
+        currentPageUrl = null;
+        qualityUrl = null;
+        manualQualitySelected = false;
+        fromWeb = false;
+        if (cb != null) {
+            cb.onStop();
+        }
     }
 
     void paused() {
+        if (web != null && web.isHomePage()) {
+            onHome();
+            return;
+        }
+        // Only this page's playback: the video may be paused while another engine is playing
+        if ((cb != null) && (cb.getEngine() != this)) return;
+		fromWeb = true;
         // [FIX] Force Resume Logic
         // We set ignorePause = true when we request focus.
         // If WebView pauses (due to focus loss or otherwise) during this window,
@@ -153,11 +203,13 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
         if (ignorePause) {
             if (web != null)
                 web.play();
+				fromWeb = false;
             return;
         }
 
         if (cb != null)
             cb.onPause();
+			fromWeb = false;
     }
 
     @Override
@@ -179,6 +231,8 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
 
     @Override
     public void start() {
+		if (fromWeb)
+            return;
         if (web != null)
             web.play();
     }
@@ -187,14 +241,18 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
     public void stop() {
         // [FIX] Always stop webview if service requests stop
         // if ((current == null) || (current == end)) return;
-
-        current = null;
+        currentUrl = null;
+        currentPageUrl = null;
+        qualityUrl = null;
+        manualQualitySelected = false;
         if (web != null)
             web.stop();
     }
 
     @Override
     public void pause() {
+	    if (fromWeb)
+            return;	
         ignorePause = true;
         if (web != null)
             web.pause();
@@ -225,6 +283,8 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
 
     @Override
     public void setPosition(long position) {
+        if (fromWeb)
+            return;		
         if (web != null)
             web.setPosition(position);
     }
@@ -313,7 +373,7 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
 
     private FutureSupplier<Void> videoQualityMenu(OverlayMenu.Builder b) {
         b.setSelectionHandler(this);
-        return web.getVideoQualities().timeout(1100).main()
+        return web.getVideoQualities().timeout(2500).main()
                 .onFailure(err -> Log.e(err, "Failed to load video qualities"))
                 .map(qualities -> {
                     if ((qualities == null) || (qualities.isEmpty())) {
@@ -325,10 +385,10 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
                     String[] all = qualities.split(";");
                     for (int i = 0; i < all.length; i++) {
                         String q = all[i];
-                        if (q.startsWith("*"))
+                        boolean isChecked = q.startsWith("*");
+                        if (isChecked)
                             q = q.substring(1);
-                        // noinspection StringEquality
-                        b.addItem(UiUtils.getArrayItemId(i), null, q).setChecked(q != all[i], true)
+                        b.addItem(UiUtils.getArrayItemId(i), null, q).setChecked(isChecked, true)
                                 .setData(i | VIDEO_QUALITY_MASK);
                     }
                     return null;
@@ -368,6 +428,7 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
         } else if (item.getData() instanceof Integer) {
             int d = item.getData();
             if ((d & VIDEO_QUALITY_MASK) != 0) {
+                manualQualitySelected = true;
                 web.setVideoQuality(d & ~VIDEO_QUALITY_MASK);
             }
             handled = true;
@@ -403,6 +464,23 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
         @Override
         public int getVideoEnginePref() {
             return MEDIA_ENG_YT;
+        }
+
+        @Nullable
+        @Override
+        public MediaEngine getMediaEngine(@Nullable MediaEngine current, MediaEngine.Listener listener) {
+            if (current instanceof YoutubeMediaEngine)
+                return current;
+            MainActivityDelegate a = MainActivityDelegate.get(getLib().getContext());
+            if (a != null) {
+                MediaSessionCallback cb = a.getMediaSessionCallback();
+                if (cb != null) {
+                    MediaEngine eng = cb.getEngine();
+                    if (eng instanceof YoutubeMediaEngine)
+                        return eng;
+                }
+            }
+            return null;
         }
 
         @Override

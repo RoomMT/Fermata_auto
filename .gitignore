@@ -13,3 +13,12 @@ local.properties
 google-services.json
 TODO
 res/*.jks
+*.log
+hs_err_*.log
+replay_*.log
+build_log*.txt
+debug.txt
+*.org
+*.bak
+y_old*.java
+scripts/

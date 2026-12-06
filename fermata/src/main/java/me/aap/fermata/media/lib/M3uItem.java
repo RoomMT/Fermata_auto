@@ -96,31 +96,34 @@ public class M3uItem extends BrowsableItemBase {
 		String trackCatchup = null;
 		String trackCatchupDays = null;
 		String trackCatchupSource = null;
+		String trackUserAgent = null;
 		long duration = 0;
 		byte type = M3uTrackItem.TYPE_UNKNOWN;
 		boolean first = true;
 
 		try (BufferedReader r = new BufferedReader(createReader(m3uFile))) {
-			read:
-			for (String l = r.readLine(); l != null; l = r.readLine()) {
+			read: for (String l = r.readLine(); l != null; l = r.readLine()) {
 				l = l.trim();
 
 				if (l.isEmpty()) {
 					continue;
 				} else if (l.startsWith("#EXTM3U")) {
-					for (int off = 7, len = l.length(); off < len; ) {
+					for (int off = 7, len = l.length(); off < len;) {
 						int i = l.indexOf('=', off);
-						if (i == -1) continue read;
+						if (i == -1)
+							continue read;
 						String key = l.substring(off, i).trim();
 
 						if ((++i != len) && (l.charAt(i) == '"')) {
 							off = i + 1;
 							i = l.indexOf('"', off);
-							if (i == -1) i = len;
+							if (i == -1)
+								i = len;
 						} else {
 							off = i;
 							i = indexOfChar(l, " \t", off, len);
-							if (i == -1) i = len;
+							if (i == -1)
+								i = len;
 						}
 
 						switch (key) {
@@ -153,7 +156,8 @@ public class M3uItem extends BrowsableItemBase {
 					first = false;
 					int len = l.length();
 					int i = indexOfChar(l, " \t,", 8, len);
-					if (i == -1) continue;
+					if (i == -1)
+						continue;
 
 					duration = TextUtils.toLong(l, 8, i, 0);
 
@@ -162,10 +166,11 @@ public class M3uItem extends BrowsableItemBase {
 						continue;
 					}
 
-					for (; ; ) {
+					for (;;) {
 						int start = i + 1;
 						i = indexOfChar(l, "=,", start, len);
-						if (i == -1) continue read;
+						if (i == -1)
+							continue read;
 						if (l.charAt(i) != '=') {
 							name = l.substring(i + 1);
 							continue read;
@@ -173,11 +178,13 @@ public class M3uItem extends BrowsableItemBase {
 
 						String key = l.substring(start, i).trim();
 						i = l.indexOf('\"', i + 1);
-						if (i == -1) continue read;
+						if (i == -1)
+							continue read;
 
 						start = i + 1;
 						i = l.indexOf('\"', start);
-						if (i == -1) continue read;
+						if (i == -1)
+							continue read;
 
 						switch (key) {
 							case "logo":
@@ -203,6 +210,10 @@ public class M3uItem extends BrowsableItemBase {
 							case "catchup-source":
 								trackCatchupSource = trim(l.substring(start, i));
 								break;
+							case "user-agent":
+							case "http-user-agent":
+								trackUserAgent = trim(l.substring(start, i));
+								break;
 						}
 					}
 				} else if (l.startsWith("#EXTGRP:")) {
@@ -212,31 +223,54 @@ public class M3uItem extends BrowsableItemBase {
 					m3uName = trim(l.substring(10));
 					continue;
 				} else if (l.startsWith("#EXTALB:")) {
-					if (first) m3uAlbum = trim(l.substring(8));
-					else album = trim(l.substring(8));
+					if (first)
+						m3uAlbum = trim(l.substring(8));
+					else
+						album = trim(l.substring(8));
 					continue;
 				} else if (l.startsWith("#EXTART:")) {
-					if (first) m3uArtist = trim(l.substring(8));
-					else artist = trim(l.substring(8));
+					if (first)
+						m3uArtist = trim(l.substring(8));
+					else
+						artist = trim(l.substring(8));
 					continue;
 				} else if (l.startsWith("#EXTGENRE:")) {
-					if (first) m3uGenre = trim(l.substring(8));
-					else genre = trim(l.substring(8));
+					if (first)
+						m3uGenre = trim(l.substring(8));
+					else
+						genre = trim(l.substring(8));
 					continue;
 				} else if (l.startsWith("#EXTIMG:")) {
-					if (first) cover = trim(l.substring(8));
-					else logo = trim(l.substring(8));
+					if (first)
+						cover = trim(l.substring(8));
+					else
+						logo = trim(l.substring(8));
 					continue;
 				} else if (l.startsWith("#EXT-X-MEDIA:")) {
 					byte t = 0;
-					if (l.contains("TYPE=AUDIO")) t = M3uTrackItem.TYPE_AUDIO;
-					else if (l.contains("TYPE=VIDEO")) t = M3uTrackItem.TYPE_VIDEO;
+					if (l.contains("TYPE=AUDIO"))
+						t = M3uTrackItem.TYPE_AUDIO;
+					else if (l.contains("TYPE=VIDEO"))
+						t = M3uTrackItem.TYPE_VIDEO;
 
 					if (t != 0) {
-						if (first) m3uType = t;
-						else type = t;
+						if (first)
+							m3uType = t;
+						else
+							type = t;
 					}
 
+					continue;
+				} else if (l.startsWith("#EXTVLCOPT:")) {
+					// --- [CUSTOM: USER_AGENT_SUPPORT] ---
+					if (l.contains("http-user-agent=")) {
+						String ua = l.substring(l.indexOf('=') + 1).trim();
+						if (ua.startsWith("\"") && ua.endsWith("\"") && ua.length() >= 2) {
+							ua = ua.substring(1, ua.length() - 1).trim();
+						}
+						trackUserAgent = ua;
+					}
+					// --- [END CUSTOM] ---
 					continue;
 				} else if ((name == null) || l.startsWith("#")) {
 					continue;
@@ -247,17 +281,23 @@ public class M3uItem extends BrowsableItemBase {
 				if (file != null) {
 					M3uTrackItem track;
 
-					if (album == null) album = m3uAlbum;
-					if (artist == null) artist = m3uArtist;
-					if (genre == null) genre = m3uGenre;
-					if (type == 0) type = m3uType;
-					if (logo == null) logo = cover;
-					else if ((logoUrlBase != null) && !logo.contains("://")) logo = logoUrlBase + '/' + logo;
+					if (album == null)
+						album = m3uAlbum;
+					if (artist == null)
+						artist = m3uArtist;
+					if (genre == null)
+						genre = m3uGenre;
+					if (type == 0)
+						type = m3uType;
+					if (logo == null)
+						logo = cover;
+					else if ((logoUrlBase != null) && !logo.contains("://"))
+						logo = logoUrlBase + '/' + logo;
 
 					if (group == null) {
 						track = createTrack(this, -1, tracks.size(), idPath, file, name, album, artist,
 								genre, logo, tvgId, tvgName, duration, type, trackCatchup, trackCatchupDays,
-								trackCatchupSource);
+								trackCatchupSource, trackUserAgent);
 						tracks.add(track);
 					} else {
 						M3uGroupItem g = groups.get(group);
@@ -269,12 +309,13 @@ public class M3uItem extends BrowsableItemBase {
 
 						track = createTrack(g, g.getGroupId(), g.tracks.size(), idPath, file, name, album,
 								artist, genre, logo, tvgId, tvgName, duration, type, trackCatchup,
-								trackCatchupDays, trackCatchupSource);
+								trackCatchupDays, trackCatchupSource, trackUserAgent);
 						g.tracks.add(track);
 					}
 
 					CollectionUtils.compute(uriToTrack, track.getResource().getRid().toString(), (u, t) -> {
-						if (t == null) return Collections.singletonList(track);
+						if (t == null)
+							return Collections.singletonList(track);
 						List<M3uTrackItem> values = new ArrayList<>(t.size() + 1);
 						values.addAll(t);
 						values.add(track);
@@ -288,6 +329,7 @@ public class M3uItem extends BrowsableItemBase {
 				trackCatchupSource = catchupSource;
 				duration = 0;
 				type = 0;
+				trackUserAgent = null;
 			}
 		} catch (Exception ex) {
 			Log.e(ex, "Failed to parse m3u file: ", m3uFile);
@@ -315,14 +357,16 @@ public class M3uItem extends BrowsableItemBase {
 
 	@NonNull
 	static M3uItem create(String id, BrowsableItem parent, VirtualFile m3uFile,
-												DefaultMediaLib lib) {
+			DefaultMediaLib lib) {
 		synchronized (lib.cacheLock()) {
 			Item i = lib.getFromCache(id);
 
 			if (i != null) {
 				M3uItem c = (M3uItem) i;
-				if (BuildConfig.D && !parent.equals(c.getParent())) throw new AssertionError();
-				if (BuildConfig.D && !m3uFile.equals(c.getResource())) throw new AssertionError();
+				if (BuildConfig.D && !parent.equals(c.getParent()))
+					throw new AssertionError();
+				if (BuildConfig.D && !m3uFile.equals(c.getResource()))
+					throw new AssertionError();
 				return c;
 			} else {
 				return new M3uItem(id, parent, m3uFile);
@@ -335,7 +379,8 @@ public class M3uItem extends BrowsableItemBase {
 
 		synchronized (lib.cacheLock()) {
 			Item i = lib.getFromCache(id);
-			if (i != null) return completed(i);
+			if (i != null)
+				return completed(i);
 		}
 
 		M3uFileSystem fs = M3uFileSystem.getInstance();
@@ -344,7 +389,8 @@ public class M3uItem extends BrowsableItemBase {
 					Log.e(err, "Failed to load resource");
 					return null;
 				}).main().then(r -> {
-					if (r != null) return completed(create(id, lib.getFolders(), r, lib));
+					if (r != null)
+						return completed(create(id, lib.getFolders(), r, lib));
 
 					SharedTextBuilder tb = SharedTextBuilder.get();
 					tb.append(FileItem.SCHEME).append(id, SCHEME.length(), id.length());
@@ -381,15 +427,16 @@ public class M3uItem extends BrowsableItemBase {
 	}
 
 	protected M3uTrackItem createTrack(BrowsableItem parent, int groupNumber, int trackNumber,
-																		 String idPath, VirtualResource file, String name, String album,
-																		 String artist, String genre, String logo, String tvgId,
-																		 String tvgName, long duration, byte type,
-																		 String catchup, String catchupDays, String catchupSource) {
+			String idPath, VirtualResource file, String name, String album,
+			String artist, String genre, String logo, String tvgId,
+			String tvgName, long duration, byte type,
+			String catchup, String catchupDays, String catchupSource,
+			String userAgent) {
 		SharedTextBuilder tb = SharedTextBuilder.get();
 		tb.append(M3uTrackItem.SCHEME).append(':').append(groupNumber).append(':')
 				.append(trackNumber).append(idPath).append(':').append(file.getRid());
 		return new M3uTrackItem(tb.releaseString(), parent, trackNumber, file, name, album, artist,
-				genre, logo, tvgId, tvgName, duration, type);
+				genre, logo, tvgId, tvgName, duration, type, userAgent);
 	}
 
 	protected String createSubtitle(int ngroups, int ntracks) {
@@ -415,9 +462,11 @@ public class M3uItem extends BrowsableItemBase {
 					return iconUri = completed(Uri.parse(d.cover));
 				} else {
 					return getResource().getParent().then(folder -> {
-						if (folder == null) return iconUri = completedNull();
-						return getLib().getVfsManager().resolve(d.cover, folder).then(file ->
-								iconUri = (file != null) ? completed(file.getRid().toAndroidUri()) : completedNull());
+						if (folder == null)
+							return iconUri = completedNull();
+						return getLib().getVfsManager().resolve(d.cover, folder)
+								.then(file -> iconUri = (file != null) ? completed(file.getRid().toAndroidUri())
+										: completedNull());
 					});
 				}
 			});
@@ -431,7 +480,8 @@ public class M3uItem extends BrowsableItemBase {
 			for (Item c : d.items) {
 				if (c instanceof M3uTrackItem) {
 					M3uTrackItem t = (M3uTrackItem) c;
-					if (t.getTrackNumber() == id) return t;
+					if (t.getTrackNumber() == id)
+						return t;
 				}
 			}
 			return null;
@@ -442,14 +492,17 @@ public class M3uItem extends BrowsableItemBase {
 		if (uri != null) {
 			return getData().get().then(d -> {
 				List<M3uTrackItem> tracks = d.uriToTrack.get(uri);
-				if (tracks == null) return getTrack(gid, tid, null).cast();
+				if (tracks == null)
+					return getTrack(gid, tid, null).cast();
 				for (M3uTrackItem t : tracks) {
-					if (t.getTrackNumber() == tid) return completed(t);
+					if (t.getTrackNumber() == tid)
+						return completed(t);
 				}
 				return completed(tracks.get(0));
 			});
 		}
-		if (gid == -1) return getTrack(tid);
+		if (gid == -1)
+			return getTrack(tid);
 		return getGroup(gid, null).map(g -> (g != null) ? g.getTrack(tid) : null);
 	}
 
@@ -461,19 +514,22 @@ public class M3uItem extends BrowsableItemBase {
 				if (c instanceof M3uGroupItem) {
 					M3uGroupItem g = (M3uGroupItem) c;
 					if (g.getGroupId() == id) {
-						if ((name == null) || name.equals(g.getName())) return g;
+						if ((name == null) || name.equals(g.getName()))
+							return g;
 						group = g;
 						break;
 					}
 				}
 			}
 
-			if (name == null) return null;
+			if (name == null)
+				return null;
 
 			for (Item c : d.items) {
 				if (c instanceof M3uGroupItem) {
 					M3uGroupItem g = (M3uGroupItem) c;
-					if (name.equals(g.getName())) return g;
+					if (name.equals(g.getName()))
+						return g;
 				}
 			}
 
@@ -500,7 +556,8 @@ public class M3uItem extends BrowsableItemBase {
 	@Override
 	public FutureSupplier<Void> refresh() {
 		FutureRef<Data> ref = getData();
-		if (ref.peek() == null) return super.refresh();
+		if (ref.peek() == null)
+			return super.refresh();
 
 		return ref.get().main().then(d -> {
 			ref.clear();

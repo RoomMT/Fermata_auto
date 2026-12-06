@@ -66,8 +66,10 @@ public class TvM3uItem extends M3uItem implements TvItem {
 
 			if (i != null) {
 				TvM3uItem c = (TvM3uItem) i;
-				if (BuildConfig.D && !root.equals(c.getParent())) throw new AssertionError();
-				if (BuildConfig.D && !m3u.equals(c.getResource())) throw new AssertionError();
+				if (BuildConfig.D && !root.equals(c.getParent()))
+					throw new AssertionError();
+				if (BuildConfig.D && !m3u.equals(c.getResource()))
+					throw new AssertionError();
 				return c;
 			} else {
 				return new TvM3uItem(id, root, m3u);
@@ -81,7 +83,8 @@ public class TvM3uItem extends M3uItem implements TvItem {
 
 		synchronized (lib.cacheLock()) {
 			MediaLib.Item i = lib.getFromCache(id);
-			if (i != null) return completed((TvM3uItem) i);
+			if (i != null)
+				return completed((TvM3uItem) i);
 		}
 
 		TvM3uFileSystem fs = TvM3uFileSystem.getInstance();
@@ -103,10 +106,11 @@ public class TvM3uItem extends M3uItem implements TvItem {
 
 	@Override
 	protected M3uTrackItem createTrack(BrowsableItem parent, int groupNumber, int trackNumber,
-																		 String idPath, VirtualResource file, String name, String album,
-																		 String artist, String genre, String logo, String tvgId,
-																		 String tvgName, long duration, byte type,
-																		 String catchup, String catchupDays, String catchupSource) {
+			String idPath, VirtualResource file, String name, String album,
+			String artist, String genre, String logo, String tvgId,
+			String tvgName, long duration, byte type,
+			String catchup, String catchupDays, String catchupSource,
+			String userAgent) {
 		SharedTextBuilder tb = SharedTextBuilder.get();
 		tb.append(TvM3uTrackItem.SCHEME).append(':').append(groupNumber).append(':')
 				.append(trackNumber).append(idPath).append(':').append(file.getRid());
@@ -138,7 +142,7 @@ public class TvM3uItem extends M3uItem implements TvItem {
 		}
 
 		return new TvM3uTrackItem(tb.releaseString(), parent, trackNumber, file, name, album, artist,
-				genre, logo, tvgId, tvgName, duration, type, ct, cd, catchupSource);
+				genre, logo, tvgId, tvgName, duration, type, ct, cd, catchupSource, userAgent);
 	}
 
 	@Override
@@ -146,7 +150,8 @@ public class TvM3uItem extends M3uItem implements TvItem {
 		Context ctx = dynCtx(getLib().getContext());
 		Resources res = ctx.getResources();
 		if (ch != 0) {
-			if (gr == 0) return res.getString(R.string.sub_ch, ch);
+			if (gr == 0)
+				return res.getString(R.string.sub_ch, ch);
 		} else if (gr != 0) {
 			return res.getString(R.string.sub_gr, gr);
 		}
@@ -182,9 +187,11 @@ public class TvM3uItem extends M3uItem implements TvItem {
 
 	@Override
 	protected void setTvgUrl(String url) {
-		if (url == null) return;
+		if (url == null)
+			return;
 		tvgUrl = url = url.trim();
 		TvM3uFile f = getResource();
-		if (f.getEpgUrl() == null) f.setEpgUrl(url);
+		if (f.getEpgUrl() == null)
+			f.setEpgUrl(url);
 	}
 }

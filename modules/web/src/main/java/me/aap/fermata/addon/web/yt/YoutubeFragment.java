@@ -27,6 +27,7 @@ import me.aap.fermata.media.service.MediaSessionCallback;
 import me.aap.fermata.ui.activity.MainActivityDelegate;
 import me.aap.fermata.ui.view.VideoView;
 import me.aap.utils.function.LongSupplier;
+import me.aap.utils.log.Log;
 import me.aap.utils.pref.PreferenceStore;
 import me.aap.utils.pref.PreferenceStore.Pref;
 import me.aap.utils.pref.SharedPreferenceStore;
@@ -41,9 +42,7 @@ public class YoutubeFragment extends WebBrowserFragment implements FermataServic
 	private static final String DEFAULT_URL = "https://m.youtube.com";
 	private static final Set<String> DEFAULT_URLS = new HashSet<>(Arrays.asList(DEFAULT_URL, DEFAULT_URL + '/'));
 	private static final Pref<LongSupplier> RESUME_POS = Pref.l("YT_RESUME_POS", 0L);
-	
-	// Biến này không còn cần thiết nữa vì YoutubeWebView tự lo việc resume
-	// private boolean playOnResume; 
+	private boolean playOnResume;
 
 	@Override
 	public int getFragmentId() {
@@ -56,21 +55,16 @@ public class YoutubeFragment extends WebBrowserFragment implements FermataServic
 		return inflater.inflate(R.layout.youtube, container, false);
 	}
 
-	/*@Override
+	@Override
 	public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
 		YoutubeAddon addon = AddonManager.get().getAddon(YoutubeAddon.class);
 		if (addon == null) return;
 
-		String url;
-		boolean pause;
-
-		if (state != null) {
-			url = state.getString("url", DEFAULT_URL);
-			pause = state.getBoolean("pause", false);
-		} else {
-			url = DEFAULT_URL;
-			pause = false;
-		}
+		String url = (state != null) ? state.getString("url", DEFAULT_URL) : DEFAULT_URL;
+		boolean pause = (state != null) && state.getBoolean("pause", false);
+		PreferenceStore ps = addon.getPreferenceStore();
+		long pos = ps.getLongPref(RESUME_POS);
+		ps.removePref(RESUME_POS);
 
 		MainActivityDelegate.getActivityDelegate(view.getContext()).onSuccess(a -> {
 			YoutubeWebView webView = a.findViewById(R.id.ytWebView);
@@ -79,79 +73,21 @@ public class YoutubeFragment extends WebBrowserFragment implements FermataServic
 			YoutubeChromeClient chromeClient = new YoutubeChromeClient(webView, videoView);
 			webView.init(addon, webClient, chromeClient);
 			registerListeners(a);
-			
-			// Load URL
+
+			YoutubeWebView.Video v = (state != null) ? new YoutubeWebView.Video(url, pos, !pause) :
+					a.isCarActivity() ? YoutubeWebView.takeOverVideo(a.getMediaSessionCallback(), webView) : null;
+			if ((v == null) && (state == null)) {
+				// Fresh start, e.g. the process was killed after Android Auto disconnected
+				v = addon.getLastVideo(a.isCarActivity());
+				if (v != null) {
+					Log.i("Resuming the last video: ", v.url());
+					// A car screen opening shouldn't start playing by itself: it's ready to resume
+					if (a.isCarActivity()) v = new YoutubeWebView.Video(v.url(), v.position(), false, v.left());
+				}
+			}
+			YoutubeWebView.Video video = v;
 			webView.loadUrl(DEFAULT_URL);
-			if (!DEFAULT_URL.equals(url)) a.post(() -> webView.loadUrl(url));
-			
-			// Restore Position (Giữ nguyên logic này vì nó xử lý Seek)
-			a.postDelayed(() -> {
-				PreferenceStore ps = addon.getPreferenceStore();
-				long pos = ps.getLongPref(RESUME_POS);
-				ps.removePref(RESUME_POS);
-				MediaSessionCallback cb = a.getMediaSessionCallback();
-				if (cb.getEngine() instanceof YoutubeMediaEngine) {
-					if (pos > 0L) cb.onSeekTo(pos);
-					if (pause) cb.onPause();
-				}
-			}, 3000L);
-		});
-	}*/
-	@Override
-	public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
-		YoutubeAddon addon = AddonManager.get().getAddon(YoutubeAddon.class);
-		if (addon == null) return;
-
-		String url;
-		boolean pause;
-
-		if (state != null) {
-			url = state.getString("url", DEFAULT_URL);
-			pause = state.getBoolean("pause", false);
-		} else {
-			url = DEFAULT_URL;
-			pause = false;
-		}
-
-		MainActivityDelegate.getActivityDelegate(view.getContext()).onSuccess(a -> {
-			YoutubeWebView webView = a.findViewById(R.id.ytWebView);
-			VideoView videoView = a.findViewById(R.id.ytVideoView);
-
-			// --- [BẮT ĐẦU SỬA ĐỔI] ---
-			// Thay vì khởi tạo YoutubeWebClient thường, ta Override lại để bắt sự kiện đổi URL
-			YoutubeWebClient webClient = new YoutubeWebClient() {
-				@Override
-				public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-					super.doUpdateVisitedHistory(view, url, isReload);
-					
-					// Khi URL thay đổi (do nhấn vào video mới trong WebView)
-					// Gọi requestFullScreen để hủy timer cũ và bắt đầu đếm ngược 8 giây mới
-					if (view instanceof YoutubeWebView) {
-						((YoutubeWebView) view).requestFullScreen();
-					}
-				}
-			};
-			// --- [KẾT THÚC SỬA ĐỔI] ---
-
-			YoutubeChromeClient chromeClient = new YoutubeChromeClient(webView, videoView);
-			webView.init(addon, webClient, chromeClient);
-			registerListeners(a);
-			
-			// Load URL
-			webView.loadUrl(DEFAULT_URL);
-			if (!DEFAULT_URL.equals(url)) a.post(() -> webView.loadUrl(url));
-			
-			// Restore Position (Giữ nguyên logic này vì nó xử lý Seek)
-			a.postDelayed(() -> {
-				PreferenceStore ps = addon.getPreferenceStore();
-				long pos = ps.getLongPref(RESUME_POS);
-				ps.removePref(RESUME_POS);
-				MediaSessionCallback cb = a.getMediaSessionCallback();
-				if (cb.getEngine() instanceof YoutubeMediaEngine) {
-					if (pos > 0L) cb.onSeekTo(pos);
-					if (pause) cb.onPause();
-				}
-			}, 3000L);
+			if ((video != null) && !DEFAULT_URL.equals(video.url())) a.post(() -> webView.reopen(video));
 		});
 	}
 
@@ -203,12 +139,13 @@ public class YoutubeFragment extends WebBrowserFragment implements FermataServic
 			// Không cần gọi pauseTimers() thủ công ở đây nếu YoutubeWebView đã xử lý trong onPause của nó
 		}
 		
-		// Logic dừng media service khi không phải Auto (giữ nguyên để tiết kiệm pin trên điện thoại)
-		if (!BuildConfig.AUTO) {
+		// Logic dừng media service theo tùy chọn Pause when leaving the screen (#843)
+		if ((getAddon() instanceof YoutubeAddon addon) && addon.pauseOnLeave()) {
 			MainActivityDelegate.getActivityDelegate(getContext()).onSuccess(a -> {
 				FermataServiceUiBinder b = a.getMediaServiceBinder();
 				if (YoutubeMediaEngine.isYoutubeItem(b.getCurrentItem()) && b.isPlaying()) {
 					b.getMediaSessionCallback().onPause();
+					playOnResume = true;
 				}
 			});
 		}
@@ -226,6 +163,15 @@ public class YoutubeFragment extends WebBrowserFragment implements FermataServic
 			
 			// Không cần setLayerType hay play() thủ công nữa
 			// YoutubeWebView.requestFullScreen() đã lo việc đợi 10s và ép play.
+		}
+		if (playOnResume) {
+			playOnResume = false;
+			MainActivityDelegate.getActivityDelegate(getContext()).onSuccess(a -> {
+				FermataServiceUiBinder b = a.getMediaServiceBinder();
+				if (YoutubeMediaEngine.isYoutubeItem(b.getCurrentItem()) && !b.isPlaying()) {
+					b.getMediaSessionCallback().onPlay();
+				}
+			});
 		}
 	}
 

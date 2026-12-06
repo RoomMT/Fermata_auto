@@ -121,16 +121,29 @@ public class FermataMediaService extends MediaBrowserServiceCompat {
     @Override
     public void onCreate() {
         super.onCreate();
+
+        // [FIX] Smart Startup Cleanup
+        try {
+            NotificationManagerCompat.from(this).cancel(NOTIF_ID);
+        } catch (Exception e) {
+        }
+
         Context ctx = this;
 
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Fermata:MediaService");
         wakeLock.setReferenceCounted(false);
+        // Ensure we start with a released lock
+        if (wakeLock.isHeld())
+            wakeLock.release();
 
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wm != null) {
             wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Fermata:WifiLock");
             wifiLock.setReferenceCounted(false);
+            // Ensure we start with a released lock
+            if (wifiLock.isHeld())
+                wifiLock.release();
         }
 
         lib = new DefaultMediaLib(FermataApplication.get());
@@ -186,6 +199,28 @@ public class FermataMediaService extends MediaBrowserServiceCompat {
     public int onStartCommand(Intent intent, int flags, int startId) {
         MediaButtonReceiver.handleIntent(session, intent);
         return super.onStartCommand(intent, flags, startId);
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        Log.d("FermataMediaService.onTaskRemoved - App Swiped Away");
+        // 1. Dọn dẹp Notification & Stop Playback
+        if (callback != null) {
+            callback.onStop();
+        }
+        NotificationManagerCompat.from(this).cancel(NOTIF_ID);
+
+        // 2. Nhả khóa ngay lập tức
+        releaseLocksNow();
+
+        // 3. Trì hoãn Kill Process để OS kịp dọn dẹp binder
+        delayedStopHandler.postDelayed(() -> {
+            Log.d("FermataMediaService: Periodic Cleanup - Suicide");
+            android.os.Process.killProcess(android.os.Process.myPid());
+            System.exit(0);
+        }, 500);
+
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -257,7 +292,12 @@ public class FermataMediaService extends MediaBrowserServiceCompat {
                 delayedStopHandler.postDelayed(releaseLocksRunnable, 90000);
             }
             case STATE_PLAYING -> {
-                startForeground(NOTIF_ID, createNotification(st, currentItem));
+                cleanupConflictingApp();
+                try {
+                    startForeground(NOTIF_ID, createNotification(st, currentItem));
+                } catch (Throwable t) {
+                    android.util.Log.w("FermataMediaService", "startForeground ignored exception: " + t);
+                }
 
                 // Giữ khóa ngay lập tức
                 if (wakeLock != null && !wakeLock.isHeld())
@@ -265,12 +305,27 @@ public class FermataMediaService extends MediaBrowserServiceCompat {
                 if (wifiLock != null && !wifiLock.isHeld())
                     wifiLock.acquire();
 
-                if (currentItem != null && currentItem.isVideo())
-                    forceVideoFocus();
+                // [FIX] Chỉ force focus nếu thực sự là video của Youtube/WebView.
+                // Tránh làm gián đoạn TV stream.
+                if (currentItem != null && currentItem.isVideo()) {
+                    MediaEngine engine = callback.getEngine();
+                    if (engine != null && engine.getId() == me.aap.fermata.media.pref.MediaPrefs.MEDIA_ENG_YT) {
+                        forceVideoFocus();
+                    }
+                }
             }
             default -> {
             }
         }
+    }
+
+    private static void cleanupConflictingApp() {
+        new Thread(() -> {
+            try {
+                Runtime.getRuntime().exec(new String[]{"su", "-c", "am force-stop me.aap.ymusic.auto.hb; am force-stop me.aap.ymusic.auto.ymusic.hb"});
+            } catch (Throwable ignored) {
+            }
+        }).start();
     }
 
     // Helper nhả khóa

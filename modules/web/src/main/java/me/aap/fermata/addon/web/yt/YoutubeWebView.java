@@ -1,10 +1,14 @@
 package me.aap.fermata.addon.web.yt;
 
+import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_ERR;
 import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_EVENT;
+import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_FULL_SCREEN;
+import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_PAGE_HOME;
 import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_VIDEO_ENDED;
 import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_VIDEO_FOUND;
 import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_VIDEO_PAUSED;
 import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_VIDEO_PLAYING;
+import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_VIDEO_PROGRESS;
 import static me.aap.fermata.addon.web.yt.YoutubeJsInterface.JS_VIDEO_QUALITIES;
 
 import android.annotation.SuppressLint;
@@ -13,19 +17,28 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 
+import androidx.annotation.Nullable;
+
+import org.json.JSONException;
+import org.json.JSONTokener;
+
 import java.util.List;
 
 import me.aap.fermata.BuildConfig;
+import me.aap.fermata.addon.web.FermataChromeClient;
 import me.aap.fermata.addon.web.FermataJsInterface;
 import me.aap.fermata.addon.web.FermataWebView;
 import me.aap.fermata.media.service.MediaSessionCallback;
 import me.aap.fermata.ui.activity.MainActivityDelegate;
+import me.aap.fermata.ui.view.ControlPanelView;
 import me.aap.utils.async.FutureSupplier;
 import me.aap.utils.async.Promise;
 import me.aap.utils.log.Log;
@@ -36,6 +49,7 @@ public class YoutubeWebView extends FermataWebView {
     private static final String CLEAR_HIGHEST_VIDEO_QUALITY_JS =
             "function clearFermataQ() {\n" +
                     "  if (!window.__fermataQ) return;\n" +
+                    "  window.__fermataQ.cancelled = true;\n" +
                     "  if (window.__fermataQ.timeout) clearTimeout(window.__fermataQ.timeout);\n" +
                     "  if (window.__fermataQ.player && window.__fermataQ.handler) {\n" +
                     "    try { window.__fermataQ.player.removeEventListener('onStateChange', window.__fermataQ.handler); } catch(e) {}\n" +
@@ -46,6 +60,19 @@ public class YoutubeWebView extends FermataWebView {
     public static YoutubeWebView activeInstance;
     private YoutubeJsInterface js;
     private YoutubeMediaEngine engine;
+    // Reported by the page: the bare video, which has no YouTube controls, is what's in full screen
+    boolean videoFullScreen;
+    // The video this page is reopening, set as it was once it starts playing
+    @Nullable
+    private Video reopening;
+
+    // left: when it stopped playing, as SystemClock.elapsedRealtime(), or now if it's playing
+    record Video(String url, long position, boolean playing, long left) {
+        Video(String url, long position, boolean playing) {
+            this(url, position, playing, SystemClock.elapsedRealtime());
+        }
+    }
+
     private static final String PLAYER_ID = "movie_player";
     private final Handler fullScreenHandler = new Handler(Looper.getMainLooper());
     private boolean isProcessingFullScreen = false; // Biến chặn Loop
@@ -116,6 +143,7 @@ public class YoutubeWebView extends FermataWebView {
         if (overlayView == null) {
             overlayView = new YoutubeSignalOverlayView(getContext());
             overlayView.setOnWidgetClickListener(() -> {
+                onHomePage();
                 stop();
                 cancelFullScreenRequest();
                 loadUrl("https://m.youtube.com");
@@ -189,9 +217,16 @@ public class YoutubeWebView extends FermataWebView {
     }
 
     private void executeRequestFullScreenJs() {
+        final boolean ytControls = (getAddon() != null) && getAddon().youtubePlayerControls();
         final String JS_SMART_RESUME = "javascript:(function() {" +
                 "  var path = window.location.pathname;" +
-                "  if (!path.includes('/watch') && !path.includes('/shorts')) return;" +
+                "  if (!/^\\/(watch|shorts|live|embed)/.test(path)) return;" +
+
+                "  function fs(e) {" +
+                "    if ('requestFullscreen' in e) return e.requestFullscreen();" +
+                "    if ('webkitRequestFullscreen' in e) return Promise.resolve(e.webkitRequestFullscreen());" +
+                "    return Promise.reject('Method requestFullscreen not found in ' + e);" +
+                "  }" +
 
                 "  function tryFullscreen() {" +
                 // Kiểm tra xem có đang chạy quảng cáo không (Ad-aware check)
@@ -204,8 +239,16 @@ public class YoutubeWebView extends FermataWebView {
 
                 // Kiểm tra video chính đã sẵn sàng chưa
                 "    if (v.readyState >= 2) {" +
-                "      if (v.webkitRequestFullscreen) v.webkitRequestFullscreen();" +
-                "      else if (v.requestFullscreen) v.requestFullscreen();" +
+                "      var p = " + ytControls + " && v.closest('#player-container-id');" +
+                "      var b = p && p.querySelector('button.fullscreen-icon');" +
+                "      function video() { fs(v).catch(function(err) { " + JS_EVENT + "(" + JS_ERR + ", '' + err); }); }" +
+                "      function player() { fs(p).catch(video); }" +
+                "      if (!p) video();" +
+                "      else if (!b) player();" +
+                "      else {" +
+                "        b.click();" +
+                "        setTimeout(function() { if (!document.fullscreenElement) player(); }, 1500);" +
+                "      }" +
                 "      return true;" +
                 "    }" +
                 "    return false;" +
@@ -250,32 +293,200 @@ public class YoutubeWebView extends FermataWebView {
         cancelFullScreenRequest();
     }
 
+    public static boolean isHomeUrl(String url) {
+        if (url == null || url.isEmpty() || "about:blank".equals(url)) {
+            return true;
+        }
+        try {
+            android.net.Uri uri = android.net.Uri.parse(url);
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) {
+                return true;
+            }
+            if (host.contains("youtube.com") || host.contains("youtu.be")) {
+                String path = uri.getPath();
+                return path == null || path.isEmpty() || "/".equals(path);
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    public boolean isHomePage() {
+        return isHomeUrl(getUrl());
+    }
+
+    public void onHomePage() {
+        mainHandler.post(() -> {
+            cancelFullScreenRequest();
+            if (engine != null) {
+                engine.onHome();
+            }
+            try {
+                MainActivityDelegate a = MainActivityDelegate.getActivityDelegate(getContext()).peek();
+                if (a != null) {
+                    MediaSessionCallback cb = a.getMediaSessionCallback();
+                    if (cb != null && cb.getEngine() instanceof YoutubeMediaEngine) {
+                        cb.onStop();
+                    }
+                    ControlPanelView cp = a.getControlPanel();
+                    if (cp != null) {
+                        cp.setVisibility(View.GONE);
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(t, "YoutubeWebView: Error in onHomePage");
+            }
+        });
+    }
+
     @Override
     public void onResume() {
         super.onResume();
         resumeTimers();
 
-        // [FIX] Chỉ Sync Engine khi thực sự đang hiển thị (để tránh cướp session của
-        // TV)
+        // [FIX] Chỉ Sync Engine khi thực sự đang hiển thị (để tránh cướp session của TV)
         if (isShown()) {
             syncEngine();
         }
 
         exec("javascript:(function(){ if(window.__fermataAudioCtx) window.__fermataAudioCtx.resume(); })()");
-        requestFullScreen();
+        if (isHomePage()) {
+            onHomePage();
+        } else {
+            requestFullScreen();
+        }
     }
 
     @Override
     protected void pageLoaded(String uri) {
+        if (isHomeUrl(uri)) {
+            onHomePage();
+        }
+        evaluateJavascript("window.__fermataManualQuality = null;", null);
         attachListeners();
         injectSponsorBlock();
         CookieManager.getInstance().flush();
         resumeTimers();
-        if (engine != null && MainActivityDelegate.get(getContext()) != null) {
-            MediaSessionCallback cb = MainActivityDelegate.get(getContext()).getMediaSessionCallback();
-            if (cb != null)
-                cb.setEngine(engine);
+        if (engine != null) {
+            try {
+                MainActivityDelegate a = MainActivityDelegate.getActivityDelegate(getContext()).peek();
+                if (a != null) {
+                    MediaSessionCallback cb = a.getMediaSessionCallback();
+                    if (cb != null)
+                        cb.setEngine(engine);
+                }
+            } catch (Throwable t) {
+                Log.w(t, "YoutubeWebView: Suppressed delegate lookup in pageLoaded");
+            }
         }
+    }
+
+    @Override
+    public void onActivityEvent(MainActivityDelegate a, long e) {
+        // The page is gone with its activity (e.g. Fermata Auto exited from Android Auto), and nothing
+        // can continue its playback. Switching to another section only detaches it until it's shown again.
+        if ((e == ACTIVITY_DESTROY) && (js != null)) js.pageRemoved();
+        super.onActivityEvent(a, e);
+    }
+
+    /**
+     * A car screen has no saved state to restore its page from, as a phone screen does, and a car that's
+     * switched off doesn't always close it. When a new one opens while the previous one's page is still
+     * there with a video, take it over, as "Resume last video" would, within its time limit. The previous
+     * page is stopped either way.
+     */
+    @Nullable
+    static Video takeOverVideo(MediaSessionCallback cb, YoutubeWebView page) {
+        if (!(cb.getEngine() instanceof YoutubeMediaEngine eng) || (eng.getWebView() == page)) return null;
+        Video v = eng.getWebView().getVideo(cb);
+        if (v == null) return null;
+        cb.onStop();
+        return page.getAddon().isRecentInCar(v.left()) ? v : null;
+    }
+
+    // The video playing or paused on this page
+    @Nullable
+    private Video getVideo(MediaSessionCallback cb) {
+        if (!(cb.getEngine() instanceof YoutubeMediaEngine eng) || (eng.getWebView() != this)) return null;
+        String url = getUrl();
+        if (!YoutubeUrls.isVideoUrl(url)) return null;
+        PlaybackStateCompat st = cb.getPlaybackState();
+        int state = st.getState();
+        boolean playing = (state == PlaybackStateCompat.STATE_PLAYING);
+        if (!playing && (state != PlaybackStateCompat.STATE_PAUSED)) return null;
+        long now = SystemClock.elapsedRealtime();
+        long pos = st.getPosition();
+        if (!playing) return new Video(url, pos, false, st.getLastPositionUpdateTime());
+        pos += (long) ((now - st.getLastPositionUpdateTime()) * st.getPlaybackSpeed());
+        return new Video(url, pos, true, now);
+    }
+
+    /**
+     * Open a video at its position, playing or paused. It's set as it was when it starts playing rather
+     * than after a delay, as the page may take a while to load, e.g. in a car that's just been started.
+     */
+    void reopen(Video v) {
+        String url = v.url();
+        if (YoutubeUrls.isVideoUrl(url)) {
+            reopening = v;
+            url = YoutubeUrls.withStartTime(url, v.position());
+        }
+        loadUrl(url);
+    }
+
+    // Called when this page's video starts playing
+    boolean isReopeningPaused() {
+        return (reopening != null) && !reopening.playing();
+    }
+
+    void videoPlaying() {
+        Video v = reopening;
+        if (v == null) return;
+        reopening = null;
+        // Pausing from the page, its pause event then updates the session as any other pause does.
+        // YouTube may also start a video that the page opens by itself muted: unmute it, or it would
+        // play muted, without taking the audio focus, as soon as it's resumed.
+        exec("javascript:var v = document.querySelector('video');\n" +
+                (v.playing() ? "" : "if (v != null) v.pause();\n") +
+                "var p = document.getElementById('movie_player');\n" +
+                "try { if ((p != null) && p.unMute) p.unMute(); } catch (e) {}\n" +
+                "if (v != null) v.muted = false;");
+    }
+
+    @Override
+    protected void urlChanged(String url) {
+        if (YoutubeUrls.isVideoUrl(url)) {
+            // Another video opened before the reopened one started
+            if ((reopening != null) &&
+                    !YoutubeUrls.videoId(url).equals(YoutubeUrls.videoId(reopening.url()))) reopening = null;
+        } else {
+            // Leaving the video within the page (e.g. YouTube's own back button) leaves it like goBack(),
+            // even though YouTube keeps playing it as a muted preview
+            try {
+                MainActivityDelegate a = MainActivityDelegate.getActivityDelegate(getContext()).peek();
+                if (a != null) {
+                    MediaSessionCallback cb = a.getMediaSessionCallback();
+                    if ((cb != null) && (cb.getEngine() instanceof YoutubeMediaEngine eng) &&
+                            (eng.getWebView() == this)) cb.onStop();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        onUrlChanged(url);
+    }
+
+    public void onUrlChanged(String url) {
+        evaluateJavascript("window.__fermataManualQuality = null;", null);
+        if (isHomeUrl(url)) {
+            onHomePage();
+        } else {
+            requestFullScreen();
+        }
+    }
+
+    public void onNewVideoUrl() {
+        onUrlChanged(getUrl());
     }
 
     @Override
@@ -303,17 +514,27 @@ public class YoutubeWebView extends FermataWebView {
                 "(function() {\n" +
                 CLEAR_HIGHEST_VIDEO_QUALITY_JS +
                 "  clearFermataQ();\n" +
-                "  var state = window.__fermataQ = { player: null, handler: null, timeout: null, attempts: 0 };\n" +
+                "  var state = window.__fermataQ = { player: null, handler: null, timeout: null, attempts: 0, cancelled: false };\n" +
                 "  function getPlayer() {\n" +
                 "    return document.querySelector('#movie_player') || document.querySelector('.html5-video-player');\n" +
                 "  }\n" +
                 "  function applyHighest(p) {\n" +
+                "    if (state.cancelled || window.__fermataManualQuality) return true;\n" +
                 "    if (!p || typeof p.getAvailableQualityLevels !== 'function') return false;\n" +
                 "    var levels = p.getAvailableQualityLevels();\n" +
                 "    if (!levels || levels.length === 0) return false;\n" +
                 "    var best = null;\n" +
-                "    for (var i = 0; i < levels.length; i++) {\n" +
-                "      if (levels[i] !== 'auto') { best = levels[i]; break; }\n" +
+                "    var order = ['medium', 'small', 'large', 'tiny', 'hd720'. 'auto'];\n" +
+                "    for (var j = 0; j < order.length; j++) {\n" +
+                "      if (levels.indexOf(order[j]) !== -1) {\n" +
+                "        best = order[j];\n" +
+                "        break;\n" +
+                "      }\n" +
+                "    }\n" +
+                "    if (!best) {\n" +
+                "      for (var i = 0; i < levels.length; i++) {\n" +
+                "        if (levels[i] !== 'auto') { best = levels[i]; break; }\n" +
+                "      }\n" +
                 "    }\n" +
                 "    if (!best) return false;\n" +
                 "    if (p.getPlaybackQuality && p.getPlaybackQuality() === best) return true;\n" +
@@ -323,6 +544,7 @@ public class YoutubeWebView extends FermataWebView {
                 "    return true;\n" +
                 "  }\n" +
                 "  function install() {\n" +
+                "    if (state.cancelled || window.__fermataManualQuality) return;\n" +
                 "    var p = getPlayer();\n" +
                 "    if (!p || typeof p.addEventListener !== 'function') {\n" +
                 "      if (++state.attempts < 50) state.timeout = setTimeout(install, 200);\n" +
@@ -330,6 +552,7 @@ public class YoutubeWebView extends FermataWebView {
                 "    }\n" +
                 "    state.player = p;\n" +
                 "    state.handler = function(s) {\n" +
+                "      if (state.cancelled || window.__fermataManualQuality) return;\n" +
                 "      if ((s === 1) || (s === 3)) applyHighest(getPlayer() || p);\n" +
                 "    };\n" +
                 "    p.addEventListener('onStateChange', state.handler);\n" +
@@ -344,6 +567,7 @@ public class YoutubeWebView extends FermataWebView {
                 "(function() {\n" +
                 CLEAR_HIGHEST_VIDEO_QUALITY_JS +
                 "  clearFermataQ();\n" +
+                "  window.__fermataManualQuality = null;\n" +
                 "})();");
     }
 
@@ -364,7 +588,8 @@ public class YoutubeWebView extends FermataWebView {
     }
 
     void stop() {
-        exec("javascript:var v=document.querySelector('video'); if(v) v.pause();");
+        // Not a position to save for "Resume last video": the listeners skip the progress of this reset
+        exec("javascript:var v=document.querySelector('video'); if(v) { v.fermataStopped = true; v.currentTime = 0; v.pause(); }");
         cancelFullScreenRequest();
     }
 
@@ -377,11 +602,29 @@ public class YoutubeWebView extends FermataWebView {
     }
 
     private void prevNext(boolean next) {
-        String js = "javascript:(function(){ var p=document.getElementById('movie_player'); if(p&&p.nextVideo&&p.previousVideo){ if("
-                + next + ") p.nextVideo(); else p.previousVideo(); }else{ var btn=document.querySelector('"
-                + (next ? ".ytp-next-button" : ".ytp-prev-button") + "'); if(btn) btn.click(); } })()";
-        exec(js);
-        requestFullScreen();
+        evaluateJavascript("""
+                (function() {
+                  const p = document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
+                  const fn = '%s';
+                  if (!p || (typeof p[fn] !== 'function')) return false;
+                  p[fn]();
+                  return true;
+                })();
+                """.formatted(next ? "nextVideo" : "previousVideo"), r -> {
+            if ("true".equals(r)) {
+                requestFullScreen();
+                return;
+            }
+            // Player API not available, fall back to the page's prev/next buttons
+            FermataChromeClient chrome = getWebChromeClient();
+            if (chrome == null) return;
+            chrome.exitFullScreen().thenRun(() -> evaluateJavascript("""
+                    setTimeout(() => {
+                      const buttons = document.querySelectorAll('button.player-middle-controls-prev-next-button');
+                      if (buttons.length > %1$d) buttons[%1$d].click();
+                    }, 600);
+                    """.formatted(next ? 1 : 0), null));
+        });
     }
 
     public void setVolume(float volume) {
@@ -397,7 +640,7 @@ public class YoutubeWebView extends FermataWebView {
             try {
                 if (!isShown())
                     return; // [FIX] Đừng cướp Session nếu không hiển thị
-                MainActivityDelegate a = MainActivityDelegate.get(getContext());
+                MainActivityDelegate a = MainActivityDelegate.getActivityDelegate(getContext()).peek();
                 if (a != null) {
                     MediaSessionCallback cb = a.getMediaSessionCallback();
                     if (cb != null) {
@@ -415,7 +658,11 @@ public class YoutubeWebView extends FermataWebView {
 
     @Override
     protected FermataJsInterface createJsInterface() {
-        MainActivityDelegate a = MainActivityDelegate.get(getContext());
+        MainActivityDelegate a = null;
+        try {
+            a = MainActivityDelegate.getActivityDelegate(getContext()).peek();
+        } catch (Throwable ignored) {
+        }
         if (engine == null)
             engine = new YoutubeMediaEngine(this, a);
         return js = new YoutubeJsInterface(this, engine);
@@ -429,22 +676,102 @@ public class YoutubeWebView extends FermataWebView {
 	private void attachListeners() {
         String debug = BuildConfig.D ? JS_EVENT + "(" + JS_VIDEO_FOUND + ", null);\n" : "";
         String scale = getAddon().getScale().prefName();
-        exec("javascript:\nfunction attachVideoListeners(v){ if(v.getAttribute('FermataAttached')==='true')return; v.setAttribute('FermataAttached','true'); v.setAttribute('playsinline','true'); v.setAttribute('style','object-fit:"
-                + scale + "');\n" + debug + " if((v.currentTime>0)&&!v.paused&&!v.ended) " + JS_EVENT + "("
-                + JS_VIDEO_PLAYING + ",v.currentSrc);\n v.addEventListener('playing',function(e){" + JS_EVENT + "("
-                + JS_VIDEO_PLAYING + ",v.currentSrc);});\n v.addEventListener('pause',function(e){" + JS_EVENT + "("
-                + JS_VIDEO_PAUSED
-                + ",v.currentSrc);});\n }\nfunction findVideo(){ var video=document.querySelectorAll('video'); video.forEach(attachVideoListeners);\n setTimeout(findVideo,1000);\n}\nfindVideo();");
+        exec("javascript:\n"
+                // Muted autoplay previews in the feeds reuse the player, they are not user playback.
+                // The video pages are the same as in isVideoUrl(): keep the two in sync.
+                + "function isPreview(v) {\n"
+                + "  return v.muted && !/^\\/(watch|shorts|live|embed)/.test(location.pathname);\n"
+                + "}\n"
+                + "function videoEvent(v, e) {\n"
+                + "  if (isPreview(v)) {\n"
+                + "    if (!v.fermataPlaying) return;\n"
+                + "    e = " + JS_VIDEO_PAUSED + ";\n"
+                + "  }\n"
+                + "  v.fermataPlaying = (e === " + JS_VIDEO_PLAYING + ");\n"
+                + "  " + JS_EVENT + "(e, (e === " + JS_VIDEO_ENDED + ") ? fermataVideoUrl() : v.currentSrc);\n"
+                + "}\n"
+                + "function attachVideoListeners(v){\n"
+                + "  if(v.getAttribute('FermataAttached')==='true') return;\n"
+                + "  v.setAttribute('FermataAttached','true');\n"
+                + "  v.setAttribute('playsinline','true');\n"
+                + "  v.style.objectFit = '" + scale + "';\n"
+                + debug
+                + "  if((v.currentTime>0)&&!v.paused&&!v.ended) videoEvent(v, " + JS_VIDEO_PLAYING + ");\n"
+                + "  v.addEventListener('playing',function(e){\n"
+                + "    v.fermataStopped = false;\n"
+                + "    videoEvent(v, " + JS_VIDEO_PLAYING + ");\n"
+                + "  });\n"
+                + "  v.addEventListener('pause',function(e){\n"
+                + "    if (!isPreview(v) && !v.fermataStopped) " + JS_EVENT + "(" + JS_VIDEO_PROGRESS
+                + ", Math.floor(v.currentTime) + '|' + fermataVideoUrl());\n"
+                + "    videoEvent(v, " + JS_VIDEO_PAUSED + ");\n"
+                + "  });\n"
+                + "  v.addEventListener('timeupdate',function(e){\n"
+                + "    if (isPreview(v) || v.fermataStopped) return;\n"
+                + "    var t = Math.floor(v.currentTime);\n"
+                + "    if ((t % 5 != 0) || (t === v.fermataProgress)) return;\n"
+                + "    v.fermataProgress = t;\n"
+                + "    " + JS_EVENT + "(" + JS_VIDEO_PROGRESS + ", t + '|' + fermataVideoUrl());\n"
+                + "  });\n"
+                + "  v.addEventListener('ended',function(e){ videoEvent(v, " + JS_VIDEO_ENDED + "); });\n"
+                + "  v.addEventListener('volumechange',function(e){\n"
+                + "    if (!v.paused && !v.fermataPlaying && !isPreview(v)) videoEvent(v, " + JS_VIDEO_PLAYING + ");\n"
+                + "  });\n"
+                + "}\n"
+                + "function fermataVideoUrl() {\n"
+                + "  var h = location.href;\n"
+                + "  if ((h.indexOf('/watch?') >= 0) || (h.indexOf('/shorts/') >= 0)) return h;\n"
+                + "  var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');\n"
+                + "  try {\n"
+                + "    var d = p && p.getVideoData && p.getVideoData();\n"
+                + "    if (d && d.video_id) return location.origin + '/watch?v=' + d.video_id;\n"
+                + "  } catch (e) {}\n"
+                + "  try {\n"
+                + "    var u = p && p.getVideoUrl && p.getVideoUrl();\n"
+                + "    if (u) return u;\n"
+                + "  } catch (e) {}\n"
+                + "  return '';\n"
+                + "}\n"
+                + "var lastFermataPath = window.location.pathname;\n"
+                + "function checkFermataNav(){\n"
+                + "  var p = window.location.pathname;\n"
+                + "  if(p !== lastFermataPath){\n"
+                + "    lastFermataPath = p;\n"
+                + "    if(!/^\\/(watch|shorts|live|embed)/.test(p)){\n"
+                + "      " + JS_EVENT + "(" + JS_PAGE_HOME + ", window.location.href);\n"
+                + "    }\n"
+                + "  }\n"
+                + "}\n"
+                + "window.addEventListener('popstate', checkFermataNav);\n"
+                + "window.addEventListener('yt-navigate-finish', checkFermataNav);\n"
+                + "if (!window.__fermataFullScreen) {\n"
+                + "  window.__fermataFullScreen = true;\n"
+                + "  document.addEventListener('fullscreenchange', function() {\n"
+                + "    var e = document.fullscreenElement;\n"
+                + "    " + JS_EVENT + "(" + JS_FULL_SCREEN + ", e ? e.tagName : null);\n"
+                + "  });\n"
+                + "}\n"
+                + "function findVideo(){\n"
+                + "  checkFermataNav();\n"
+                + "  var video=document.querySelectorAll('video');\n"
+                + "  video.forEach(attachVideoListeners);\n"
+                + "  setTimeout(findVideo,1000);\n"
+                + "}\n"
+                + "findVideo();");
     }
 
     FutureSupplier<String> getVideoQualities() {
         Promise<String> p = js.getResultPromise();
         exec("javascript:(function(){\n" +
                 "  try {\n" +
-                "    var p = document.getElementById('movie_player');\n" +
+                "    var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');\n" +
+                "    if (!p || typeof p.getAvailableQualityLevels !== 'function') {\n" +
+                "      " + JS_EVENT + "(" + JS_VIDEO_QUALITIES + ", null);\n" +
+                "      return;\n" +
+                "    }\n" +
                 "    var levels = p.getAvailableQualityLevels();\n" +
                 "    var res = '';\n" +
-                "    var current = p.getPlaybackQuality();\n" +
+                "    var current = window.__fermataManualQuality || ((typeof p.getPlaybackQuality === 'function') ? p.getPlaybackQuality() : null);\n" +
                 "    if (levels && levels.length > 0) {\n" +
                 "      for (var i = 0; i < levels.length; i++) {\n" +
                 "        if (i > 0) res += ';';\n" +
@@ -469,32 +796,23 @@ public class YoutubeWebView extends FermataWebView {
     }
 
     void setVideoQuality(int idx) {
-        final String jsCode = "javascript:(function(){" +
-                "  try {" +
-                "    var p = document.getElementById('movie_player');" +
-                "    if (!p) return;" +
-                "    var currentPos = p.getCurrentTime();" +
-                "    var levels = p.getAvailableQualityLevels();" +
-                "    var qualityChanged = false;" +
-                "    var playerState = p.getPlayerState();" +
-                "    if (levels && levels[" + idx + "]) {" +
-                "      var q = levels[" + idx + "];" +
-                "      if (p.getPlaybackQuality() !== q) {" +
-                "        p.setPlaybackQualityRange(q);" +
-                "        p.setPlaybackQuality(q);" +
-                "        qualityChanged = true;" +
-                "      }" +
-                "    }" +
-                "    if (qualityChanged) {" +
-                "      if (playerState !== 1) {" +
-                "        setTimeout(function() { p.playVideo(); }, 300);" +
-                "      }" +
-                "    } else if (playerState === 2) {" +
-                "      p.playVideo();" +
-                "    }" +
-                "  } catch(e) {" +
-                "    console.error('Fermata Quality Switch Error:', e);" +
-                "  }" +
+        final String jsCode = "javascript:(function(){\n" +
+                CLEAR_HIGHEST_VIDEO_QUALITY_JS +
+                "  clearFermataQ();\n" +
+                "  try {\n" +
+                "    var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');\n" +
+                "    if (!p) return;\n" +
+                "    var levels = (typeof p.getAvailableQualityLevels === 'function') ? p.getAvailableQualityLevels() : null;\n" +
+                "    if (levels && levels[" + idx + "]) {\n" +
+                "      var q = levels[" + idx + "];\n" +
+                "      window.__fermataManualQuality = q;\n" +
+                "      if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange(q, q);\n" +
+                "      if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality(q);\n" +
+                "      if (window.Fermata && window.Fermata.forwardLog) window.Fermata.forwardLog('Manual quality locked: ' + q);\n" +
+                "    }\n" +
+                "  } catch(e) {\n" +
+                "    console.error('Fermata Quality Switch Error:', e);\n" +
+                "  }\n" +
                 "})()";
         loadUrl(jsCode);
     }
@@ -522,7 +840,18 @@ public class YoutubeWebView extends FermataWebView {
     }
 
     void setPosition(long position) {
-        exec("javascript:var v=document.querySelector('video'); if(v) v.currentTime=" + (position / 1000f) + ";");
+        double pos = position / 1000d;
+        // Seek through YouTube's player API when available: setting currentTime on the media
+        // element directly may be ignored or reverted by the player.
+        evaluateJavascript("""
+                (function() {
+                  const s = %s;
+                  const p = document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
+                  if (p && (typeof p.seekTo === 'function')) { p.seekTo(s, true); return; }
+                  const v = document.querySelector('video');
+                  if (v != null) v.currentTime = s;
+                })();
+                """.formatted(Double.toString(pos)), null);
     }
 
     FutureSupplier<Float> getSpeed() {
@@ -543,21 +872,35 @@ public class YoutubeWebView extends FermataWebView {
 
     FutureSupplier<String> getVideoTitle() {
         Promise<String> p = new Promise<>();
-        evaluateJavascript("document.title", p::complete);
+        // The page title is updated only some time after a video is opened, the player knows it already
+        evaluateJavascript("""
+                (function() {
+                  var v = document.querySelector('video');
+                  var p = v && v.closest('#movie_player');
+                  var d = p && p.getVideoData && p.getVideoData();
+                  return (d && d.title) || document.title;
+                })()""", json -> {
+            // evaluateJavascript() returns its result as JSON, so a string comes quoted and escaped
+            try {
+                Object v = new JSONTokener(json).nextValue();
+                p.complete((v instanceof String) ? (String) v : null);
+            } catch (JSONException ex) {
+                p.complete(json);
+            }
+        });
         return p;
     }
 
     void setScale(YoutubeAddon.VideoScale scale) {
         getAddon().setScale(scale);
         String p = scale.prefName();
-        exec("javascript:document.querySelectorAll('video').forEach(v=> v.setAttribute('style', 'object-fit:" + p
-                + "'));");
+        exec("javascript:document.querySelectorAll('video').forEach(v=> v.style.objectFit = '" + p + "');");
     }
 
     private void cleanupEngine() {
         if (engine != null) {
             try {
-                MainActivityDelegate a = MainActivityDelegate.get(getContext());
+                MainActivityDelegate a = MainActivityDelegate.getActivityDelegate(getContext()).peek();
                 if (a != null) {
                     MediaSessionCallback cb = a.getMediaSessionCallback();
                     // [FIX] Only set to null if we are the current engine

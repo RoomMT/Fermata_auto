@@ -37,17 +37,21 @@ public class M3uTrackItem extends PlayableItemBase {
 	private final String tvgName;
 	private final long duration;
 	private final byte type;
+	private final String userAgent;
 
 	protected M3uTrackItem(String id, BrowsableItem parent, int trackNumber, VirtualResource file,
-												 String name, String album, String artist, String genre, String logo,
-												 String tvgId, String tvgName, long duration, byte type) {
+			String name, String album, String artist, String genre, String logo,
+			String tvgId, String tvgName, long duration, byte type, String userAgent) {
 		super(id, parent, file);
 		String ext = getFileExtension(file.getRid().getPath());
 
 		if (type == TYPE_UNKNOWN) {
-			if ((ext == null) || ext.startsWith("m3u")) type = TYPE_VIDEO | TYPE_STREAM;
-			else if (isVideoMimeType(getMimeTypeFromExtension(ext))) type = TYPE_VIDEO;
-			else type = TYPE_AUDIO;
+			if ((ext == null) || ext.startsWith("m3u"))
+				type = TYPE_VIDEO | TYPE_STREAM;
+			else if (isVideoMimeType(getMimeTypeFromExtension(ext)))
+				type = TYPE_VIDEO;
+			else
+				type = TYPE_AUDIO;
 		} else if ((ext == null) || ext.startsWith("m3u")) {
 			type |= TYPE_STREAM;
 		}
@@ -62,6 +66,7 @@ public class M3uTrackItem extends PlayableItemBase {
 		this.trackNumber = trackNumber;
 		this.duration = duration;
 		this.type = type;
+		this.userAgent = userAgent;
 	}
 
 	@NonNull
@@ -128,7 +133,8 @@ public class M3uTrackItem extends PlayableItemBase {
 	@NonNull
 	@Override
 	protected FutureSupplier<MediaMetadataCompat> loadMeta() {
-		if (getResource().isLocalFile()) return super.loadMeta();
+		if (getResource().isLocalFile())
+			return super.loadMeta();
 		return buildMeta(new MetadataBuilder());
 	}
 
@@ -136,18 +142,22 @@ public class M3uTrackItem extends PlayableItemBase {
 	@Override
 	protected FutureSupplier<MediaMetadataCompat> buildMeta(MetadataBuilder meta) {
 		meta.putString(MediaMetadataCompat.METADATA_KEY_TITLE, getName());
-		if (album != null) meta.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album);
-		if (artist != null) meta.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist);
-		if (genre != null) meta.putString(MediaMetadataCompat.METADATA_KEY_GENRE, genre);
-		if (duration > 0) meta.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration * 1000);
+		if (album != null)
+			meta.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album);
+		if (artist != null)
+			meta.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist);
+		if (genre != null)
+			meta.putString(MediaMetadataCompat.METADATA_KEY_GENRE, genre);
+		if (duration > 0)
+			meta.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration * 1000);
 
 		if (logo != null) {
-			return getM3uItem().getResource().getParent().then(dir ->
-					getLib().getVfsManager().resolve(logo, dir).then(f -> {
-						if (f != null) meta.setImageUri(f.getRid().toString());
+			return getM3uItem().getResource().getParent()
+					.then(dir -> getLib().getVfsManager().resolve(logo, dir).then(f -> {
+						if (f != null)
+							meta.setImageUri(f.getRid().toString());
 						return super.buildMeta(meta);
-					})
-			);
+					}));
 		}
 
 		return super.buildMeta(meta);
@@ -157,13 +167,16 @@ public class M3uTrackItem extends PlayableItemBase {
 	public String getOrigId() {
 		String s = getScheme();
 		String id = getId();
-		if (id.startsWith(s)) return id;
+		if (id.startsWith(s))
+			return id;
 		return id.substring(id.indexOf(s));
 	}
 
 	@Nullable
 	@Override
 	public String getUserAgent() {
+		if (userAgent != null)
+			return userAgent;
 		VirtualResource r = getM3uItem().getResource();
 		return (r instanceof M3uFile) ? ((M3uFile) r).getUserAgent() : null;
 	}

@@ -63,12 +63,9 @@ import me.aap.utils.ui.view.ToolBarView;
  */
 public class NavBarMediator extends PrefNavBarMediator
 		implements AddonManager.Listener, OverlayMenu.SelectionHandler {
-	private static final Pref<Supplier<String[]>> PREF_B =
-			Pref.sa("NAV_BAR_ITEMS_B", (String[]) null);
-	private static final Pref<Supplier<String[]>> PREF_L =
-			Pref.sa("NAV_BAR_ITEMS_L", (String[]) null);
-	private static final Pref<Supplier<String[]>> PREF_R =
-			Pref.sa("NAV_BAR_ITEMS_R", (String[]) null);
+	private static final Pref<Supplier<String[]>> PREF_B = Pref.sa("NAV_BAR_ITEMS_B", (String[]) null);
+	private static final Pref<Supplier<String[]>> PREF_L = Pref.sa("NAV_BAR_ITEMS_L", (String[]) null);
+	private static final Pref<Supplier<String[]>> PREF_R = Pref.sa("NAV_BAR_ITEMS_R", (String[]) null);
 
 	@Override
 	protected Collection<NavBarItem> getItems(NavBarView nb) {
@@ -150,7 +147,8 @@ public class NavBarMediator extends PrefNavBarMediator
 	@Override
 	public void onAddonChanged(AddonManager mgr, AddonInfo info, boolean installed) {
 		NavBarView nb = navBar;
-		if (nb != null) reload(nb);
+		if (nb != null)
+			reload(nb);
 	}
 
 	@Override
@@ -199,27 +197,34 @@ public class NavBarMediator extends PrefNavBarMediator
 	@Override
 	public void itemReselected(View item, int id, ActivityDelegate a) {
 		BodyLayout b = ((MainActivityDelegate) a).getBody();
-		if (b.isVideoMode()) b.setMode(BodyLayout.Mode.BOTH);
-		else super.itemReselected(item, id, a);
+		if (b.isVideoMode())
+			b.setMode(BodyLayout.Mode.BOTH);
+		else
+			super.itemReselected(item, id, a);
 	}
 
 	@Nullable
 	@Override
 	public View focusSearch(NavBarView nb, View focused, int direction) {
 		if (direction == FOCUS_UP) {
-			if (!nb.isBottom()) return null;
+			if (!nb.isBottom())
+				return null;
 			Context ctx = nb.getContext();
 			ControlPanelView p = MainActivityDelegate.get(ctx).getControlPanel();
 			return isVisible(p) ? p.focusSearch() : MediaItemListView.focusSearchLast(ctx, focused);
 		} else if (direction == FOCUS_DOWN) {
-			if (!nb.isBottom()) return null;
+			if (!nb.isBottom())
+				return null;
 			Context ctx = nb.getContext();
 			ToolBarView tb = MainActivityDelegate.get(ctx).getToolBar();
-			if (isVisible(tb)) return tb.focusSearch();
+			if (isVisible(tb))
+				return tb.focusSearch();
 		} else if (direction == FOCUS_RIGHT) {
-			if (nb.isLeft()) return MediaItemListView.focusSearchActive(nb.getContext(), focused);
+			if (nb.isLeft())
+				return MediaItemListView.focusSearchActive(nb.getContext(), focused);
 		} else if (direction == FOCUS_LEFT) {
-			if (nb.isRight()) return MediaItemListView.focusSearchActive(nb.getContext(), focused);
+			if (nb.isRight())
+				return MediaItemListView.focusSearchActive(nb.getContext(), focused);
 		}
 
 		return null;
@@ -239,13 +244,15 @@ public class NavBarMediator extends PrefNavBarMediator
 				b.addItem(R.id.nav_got_to_current, R.drawable.go_to_current, R.string.got_to_current);
 
 			ActivityFragment f = a.getActiveFragment();
-			if (f instanceof MainActivityFragment) ((MainActivityFragment) f).contributeToNavBarMenu(b);
+			if (f instanceof MainActivityFragment)
+				((MainActivityFragment) f).contributeToNavBarMenu(b);
 
+			b.addItem(R.id.folders_fragment, me.aap.utils.R.drawable.folder, R.string.folders);
 			b.addItem(R.id.nav_about, R.drawable.about, R.string.about);
 			b.addItem(R.id.settings_fragment, R.drawable.settings, R.string.settings);
-			if (!a.isCarActivityNotMirror()) b.addItem(R.id.nav_exit, R.drawable.exit, R.string.exit);
-
-			if (BuildConfig.AUTO) b.addItem(R.id.nav_donate, R.drawable.coffee, R.string.donate);
+			if (BuildConfig.AUTO)
+				b.addItem(R.id.nav_donate, R.drawable.coffee, R.string.donate);
+			b.addItem(R.id.nav_exit, R.drawable.exit, a.isCarActivityNotMirror() ? R.string.restart : R.string.exit);
 		});
 	}
 
@@ -275,8 +282,15 @@ public class NavBarMediator extends PrefNavBarMediator
 		} else if (itemId == R.id.settings_fragment) {
 			MainActivityDelegate.get(item.getContext()).showFragment(R.id.settings_fragment);
 			return true;
+		} else if (itemId == R.id.folders_fragment) {
+			MainActivityDelegate.get(item.getContext()).showFragment(R.id.folders_fragment);
+			return true;
 		} else if (itemId == R.id.nav_exit) {
-			MainActivityDelegate.get(item.getContext()).finish();
+			MainActivityDelegate a = MainActivityDelegate.get(item.getContext());
+			a.finish();
+			if (a.isCarActivityNotMirror()) {
+				a.getHandler().postDelayed(() -> System.exit(0), 500);
+			}
 			return true;
 		}
 		MainActivityDelegate a;
@@ -286,10 +300,9 @@ public class NavBarMediator extends PrefNavBarMediator
 
 			DialogInterface.OnClickListener ok = (d, i) -> {
 				IntHolder selection = new IntHolder();
-				String[] wallets = new String[]{"PayPal", "CloudTips", "Yandex",};
-				String[] urls =
-						new String[]{"https://www.paypal.com/donate/?hosted_button_id=NP5Q3YDSCJ98N",
-								"https://pay.cloudtips.ru/p/a03a73da", "https://yoomoney.ru/to/410014661137336"};
+				String[] wallets = new String[] { "PayPal", "CloudTips", "Yandex", };
+				String[] urls = new String[] { "https://www.paypal.com/donate/?hosted_button_id=NP5Q3YDSCJ98N",
+						"https://pay.cloudtips.ru/p/a03a73da", "https://yoomoney.ru/to/410014661137336" };
 
 				a.createDialogBuilder().setTitle(R.drawable.coffee, R.string.donate)
 						.setSingleChoiceItems(wallets, 0, (dlg, which) -> selection.value = which)
@@ -310,7 +323,8 @@ public class NavBarMediator extends PrefNavBarMediator
 	}
 
 	private static void openUrl(Context ctx, String url) {
-		if (!Utils.openUrl(ctx, url)) showInfo(ctx, R.string.use_phone_for_donation);
+		if (!Utils.openUrl(ctx, url))
+			showInfo(ctx, R.string.use_phone_for_donation);
 	}
 
 	private Collection<String> getLayout(NavBarView nb) {
@@ -318,27 +332,38 @@ public class NavBarMediator extends PrefNavBarMediator
 		Set<String> names = newLinkedHashSet(BuildConfig.ADDONS.length + 4);
 		String[] pref = getPreferenceStore(nb).getStringArrayPref(getPref(nb));
 		CollectionUtils.addAll(names, pref);
-		names.add("folders");
+
+		// Prioritize TV addon
+		names.add("me.aap.fermata.addon.tv.TvAddon");
 		names.add("favorites");
 		names.add("playlists");
+
 		for (AddonInfo ai : BuildConfig.ADDONS) {
+			if (ai.className.equals("me.aap.fermata.addon.tv.TvAddon"))
+				continue;
 			FermataAddon a = amgr.getAddon(ai.className);
-			if (a instanceof FermataFragmentAddon) names.add(ai.className);
+			if (a instanceof FermataFragmentAddon)
+				names.add(ai.className);
 		}
 		names.add("menu");
 		return names;
 	}
 
 	private static String idToName(@IdRes int id) {
-		if (id == R.id.folders_fragment) return "folders";
-		else if (id == R.id.favorites_fragment) return "favorites";
-		else if (id == R.id.playlists_fragment) return "playlists";
-		else if (id == R.id.menu) return "menu";
+		if (id == R.id.folders_fragment)
+			return "folders";
+		else if (id == R.id.favorites_fragment)
+			return "favorites";
+		else if (id == R.id.playlists_fragment)
+			return "playlists";
+		else if (id == R.id.menu)
+			return "menu";
 
 		AddonManager amgr = getAddonManager();
 		for (AddonInfo ai : BuildConfig.ADDONS) {
 			FermataAddon a = amgr.getAddon(ai.className);
-			if ((a instanceof FermataFragmentAddon) && (a.getAddonId() == id)) return ai.className;
+			if ((a instanceof FermataFragmentAddon) && (a.getAddonId() == id))
+				return ai.className;
 		}
 
 		Log.e("Unknown NavBarItem id: ", id);

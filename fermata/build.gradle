@@ -115,4 +115,5 @@ dependencies {
     implementation "com.google.firebase:firebase-encoders-json:18.0.1"
     implementation "com.google.firebase:firebase-encoders:17.0.0"
     implementation "javax.inject:javax.inject:1"
+    implementation "com.squareup.okio:okio:1.17.6"
 }

@@ -362,12 +362,12 @@
     <string name="media_projection_action_text">ចាប់ផ្តើមឥឡូវនេះ</string>
 
     <string name="about">អំពី</string>
-    <string name="about_html"><![CDATA[<H1 តម្រឹម = \"មជ្ឈមណ្ឌល\"> កម្មវិធីចាក់មេឌៀហ្វឺម៉ាហ្គាតា </ h1>
+    <string name="about_html" formatted="false"><![CDATA[<H1 align="center"> កម្មវិធីចាក់មេឌៀហ្វឺម៉ាហ្គាតា </ h1>
         <p> អ្នកលេងមេឌៀហ្វូម៉ាតាគឺជាកម្មវិធីចាក់អូឌីយ៉ូប្រភពនិងវីដេអូឥតគិតថ្លៃដែលមានលក្ខណៈសាមញ្ញនិង
         ចំណុចប្រទាក់វិចារណញាណ។ </ p>
         <p> <b> អ្នកនិពន្ធ: </ b> andrey pavlenko </ p>
-        <p> <p> ព្រីនៈ </ b>% 1 $ s (% 2 $ d) </ p>
-        <p> <b> ទំព័រដើម: </ b> <A HREF = \"% 3 $ s\">% 3 $ s </a> </ p>]]></string>
+        <p> <b> ព្រីនៈ </ b>%1$s (%2$d) </ p>
+        <p> <b> ទំព័រដើម: </ b> <A HREF="%3$s">%3$s </a> </ p>]]></string>
 
     <string name="err_failed_to_play">បាន​បរាជ័យ​ក្នុង​ការ​លេង %s</string>
     <string name="err_failed_to_play_cause">បាន​បរាជ័យ​ក្នុង​ការ​លេង %1$s៖ %2$s</string>

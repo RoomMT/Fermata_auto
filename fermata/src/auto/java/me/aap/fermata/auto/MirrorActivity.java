@@ -33,6 +33,7 @@ import com.google.android.apps.auto.sdk.CarActivity;
 import me.aap.fermata.FermataApplication;
 import me.aap.fermata.R;
 import me.aap.fermata.ui.activity.MainActivityDelegate;
+import me.aap.utils.log.Log;
 import me.aap.utils.concurrent.ReschedulableTask;
 
 /**
@@ -68,9 +69,15 @@ public class MirrorActivity extends CarActivity implements SurfaceHolder.Callbac
 
 	@Override
 	public void onDestroy() {
-		md.release();
-		md = null;
-		super.onDestroy();
+		if (md != null) {
+			md.release();
+			md = null;
+		}
+		try {
+			super.onDestroy();
+		} catch (Throwable t) {
+			Log.w(t, "MirrorActivity: Suppressed CarActivity.onDestroy NPE");
+		}
 	}
 
 	@Override

@@ -30,7 +30,8 @@ find_library(LOG_LIB log)
 FetchContent_Declare(
         whispercpp
         GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
-        GIT_TAG master # v1.8.2
+        # Pinned for reproducible builds (master @ 2026-11-05, 1.9.5-dev)
+        GIT_TAG 727d3e7666485e12450746b523bfb4e7f057cc5e
 )
 FetchContent_MakeAvailable(whispercpp)
 

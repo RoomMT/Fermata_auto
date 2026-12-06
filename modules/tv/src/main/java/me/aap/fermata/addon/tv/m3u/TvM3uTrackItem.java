@@ -57,12 +57,12 @@ import me.aap.utils.vfs.VirtualResource;
  * @author Andrey Pavlenko
  */
 public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamItemPrefs, TvItem {
-	@SuppressWarnings({"unchecked", "rawtypes"})
-	private static final AtomicReferenceFieldUpdater<TvM3uTrackItem, FutureSupplier<List<TvM3uEpgItem>>> EPG =
-			(AtomicReferenceFieldUpdater) AtomicReferenceFieldUpdater.newUpdater(TvM3uTrackItem.class, FutureSupplier.class, "epg");
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	private static final AtomicReferenceFieldUpdater<TvM3uTrackItem, FutureSupplier<List<TvM3uEpgItem>>> EPG = (AtomicReferenceFieldUpdater) AtomicReferenceFieldUpdater
+			.newUpdater(TvM3uTrackItem.class, FutureSupplier.class, "epg");
 	@SuppressWarnings("RegExpRedundantEscape")
-	private static final Pattern CATCHUP_REPL = Pattern.
-			compile("(\\$\\{start\\})|(\\$\\{timestamp\\})|(\\$\\{offset\\})");
+	private static final Pattern CATCHUP_REPL = Pattern
+			.compile("(\\$\\{start\\})|(\\$\\{timestamp\\})|(\\$\\{offset\\})");
 	static final int EPG_ID_UNKNOWN = -1;
 	static final int EPG_ID_NOT_FOUND = -2;
 	public static final String SCHEME = "tvm3ut";
@@ -80,11 +80,12 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	private volatile FutureSupplier<List<TvM3uEpgItem>> epg;
 
 	protected TvM3uTrackItem(String id, BrowsableItem parent, int trackNumber, VirtualResource file,
-													 String name, String album, String artist, String genre,
-													 String logo, String tvgId, String tvgName, long duration, byte type,
-													 int catchUpType, int catchUpDays, String catchUpSource) {
+			String name, String album, String artist, String genre,
+			String logo, String tvgId, String tvgName, long duration, byte type,
+			int catchUpType, int catchUpDays, String catchUpSource,
+			String userAgent) {
 		super(id, parent, trackNumber, file, name, album, artist, genre, logo, tvgId, tvgName,
-				duration, (type > 2) ? 2 : type);
+				duration, (type > 2) ? 2 : type, userAgent);
 		this.catchUpType = catchUpType;
 		this.catchUpDays = catchUpDays;
 		this.catchUpSource = catchUpSource;
@@ -114,19 +115,22 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	@SuppressWarnings("unchecked")
 	public FutureSupplier<List<TvM3uEpgItem>> getEpg() {
 		FutureSupplier<List<TvM3uEpgItem>> l = EPG.get(this);
-		if (l != null) return l;
+		if (l != null)
+			return l;
 
 		Promise<List<TvM3uEpgItem>> load = new Promise<>();
 
 		for (; !EPG.compareAndSet(this, null, load); l = EPG.get(this)) {
-			if (l != null) return l;
+			if (l != null)
+				return l;
 		}
 
 		FutureSupplier<XmlTv> f = getM3uItem().getXmlTv();
 
 		if (f.isDone()) {
 			XmlTv xml = f.peek();
-			if ((xml == null) || xml.isClosed()) return epg = completedEmptyList();
+			if ((xml == null) || xml.isClosed())
+				return epg = completedEmptyList();
 			xml.getEpg(this).thenReplaceOrClear(EPG, this, load);
 		} else {
 			f.then(xml -> ((xml == null) || xml.isClosed()) ? completedEmptyList() : xml.getEpg(this))
@@ -162,17 +166,20 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 
 		if (f.isDone()) {
 			XmlTv xml = f.peek();
-			if ((xml == null) || xml.isClosed()) return completed(build(b));
+			if ((xml == null) || xml.isClosed())
+				return completed(build(b));
 			u = xml.update(this);
 		} else {
 			u = f.then(xml -> {
-				if ((xml == null) || xml.isClosed()) return cancelled();
+				if ((xml == null) || xml.isClosed())
+					return cancelled();
 				return xml.update(this);
 			});
 		}
 
 		FutureSupplier<MediaMetadataCompat> m = u.main().map(v -> build(new MetadataBuilder()));
-		if (m.isDone()) return m;
+		if (m.isDone())
+			return m;
 
 		m.onSuccess(meta -> {
 			setMeta(completed(meta));
@@ -191,10 +198,14 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 		long dur = (start > 0) && (start < stop) ? (stop - start) : 0;
 		b.putString(METADATA_KEY_TITLE, getName());
 		b.putString(METADATA_KEY_DISPLAY_SUBTITLE, SharedTextBuilder.apply(this::buildSubtitle));
-		if (desc != null) b.putString(METADATA_KEY_DISPLAY_DESCRIPTION, desc);
-		if (icon != null) b.putString(METADATA_KEY_DISPLAY_ICON_URI, icon);
-		if (logo != null) b.setImageUri(logo);
-		if (dur > 0) b.putLong(METADATA_KEY_DURATION, dur);
+		if (desc != null)
+			b.putString(METADATA_KEY_DISPLAY_DESCRIPTION, desc);
+		if (icon != null)
+			b.putString(METADATA_KEY_DISPLAY_ICON_URI, icon);
+		if (logo != null)
+			b.setImageUri(logo);
+		if (dur > 0)
+			b.putLong(METADATA_KEY_DURATION, dur);
 		return b.build();
 	}
 
@@ -203,7 +214,8 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 		return getMediaData().map(m -> {
 			long start = epgStart;
 			long end = epgStop;
-			if ((start <= 0) || (end < start)) return null;
+			if ((start <= 0) || (end < start))
+				return null;
 			Bundle b = new Bundle();
 			b.putLong(STREAM_START_TIME, start);
 			b.putLong(STREAM_END_TIME, end);
@@ -219,14 +231,16 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 
 	private String buildSubtitle(SharedTextBuilder tb) {
 		String t = getEpgTitle();
-		if (!isNullOrBlank(t)) tb.append(t);
+		if (!isNullOrBlank(t))
+			tb.append(t);
 
 		if (requireNonNull(getParent()).getPrefs().getSubtitleDurationPref()) {
 			long start = epgStart;
 			long stop = epgStop;
 
 			if ((start > 0) && (start < stop)) {
-				if (tb.length() != 0) tb.append(". ");
+				if (tb.length() != 0)
+					tb.append(". ");
 				TextUtils.dateToTimeString(tb, start, false);
 				tb.append(" - ");
 				TextUtils.dateToTimeString(tb, stop, false);
@@ -257,11 +271,13 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 
 		if (logo == null) {
 			TvM3uFile f = getM3uItem().getResource();
-			if (f.isPreferEpgLogo()) logo = epgChIcon;
+			if (f.isPreferEpgLogo())
+				logo = epgChIcon;
 
 			if (logo == null) {
 				logo = f.getLogoUrl();
-				if (logo != null) logo = logo + '/' + getName() + ".png";
+				if (logo != null)
+					logo = logo + '/' + getName() + ".png";
 			}
 		}
 
@@ -282,10 +298,13 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	public boolean addChangeListener(Item.ChangeListener l) {
 		ensureMainThread(true);
 		List<Item.ChangeListener> listeners = this.listeners;
-		if (listeners == null) this.listeners = listeners = new LinkedList<>();
-		else if (listeners.contains(l)) return true;
+		if (listeners == null)
+			this.listeners = listeners = new LinkedList<>();
+		else if (listeners.contains(l))
+			return true;
 		listeners.add(l);
-		if (BuildConfig.D) ListenerLeakDetector.add(this, l);
+		if (BuildConfig.D)
+			ListenerLeakDetector.add(this, l);
 		return true;
 	}
 
@@ -293,14 +312,17 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	public boolean removeChangeListener(Item.ChangeListener l) {
 		ensureMainThread(true);
 		List<Item.ChangeListener> listeners = this.listeners;
-		if ((listeners == null) || !listeners.remove(l)) return false;
-		if (BuildConfig.D) ListenerLeakDetector.remove(this, l);
+		if ((listeners == null) || !listeners.remove(l))
+			return false;
+		if (BuildConfig.D)
+			ListenerLeakDetector.remove(this, l);
 		return true;
 	}
 
 	@Override
 	public boolean isSeekable() {
-		if (!super.isStream()) return true;
+		if (!super.isStream())
+			return true;
 		return (getCatchUpDays() > 0) && (epgStart > 0) && (epgStart < epgStop) &&
 				isCatchupSupported();
 	}
@@ -308,14 +330,16 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	@Override
 	public boolean isSeekable(long time) {
 		int cd = getCatchUpDays();
-		if ((cd < 0) || !isCatchupSupported()) return false;
+		if ((cd < 0) || !isCatchupSupported())
+			return false;
 		long ct = System.currentTimeMillis();
 		return (time <= ct) && (time >= (ct - (cd * 60000L * 60L * 24L)));
 	}
 
 	boolean isArchive(long start, long end) {
 		int cd = getCatchUpDays();
-		if (cd < 0) return false;
+		if (cd < 0)
+			return false;
 		long ct = System.currentTimeMillis();
 		return (end <= ct) && (start >= (ct - (cd * 60000L * 60L * 24L)));
 	}
@@ -336,10 +360,12 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	@Nullable
 	@Override
 	public Uri getLocation(long time, long duration) {
-		if (!isSeekable(time)) return null;
+		if (!isSeekable(time))
+			return null;
 		long utc = toTimeStamp(time);
 		long lutc = toTimeStamp(System.currentTimeMillis());
-		if (utc >= lutc) return getLocation();
+		if (utc >= lutc)
+			return getLocation();
 
 		switch (getCatchUpType()) {
 			case CATCHUP_TYPE_APPEND:
@@ -357,13 +383,15 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 
 	private Uri getCatchupUri(long utc, long lutc, boolean append) {
 		String q = getCatchupQuery();
-		if ((q == null) || q.isEmpty()) return null;
+		if ((q == null) || q.isEmpty())
+			return null;
 		Matcher m = CATCHUP_REPL.matcher(q);
 
 		try (SharedTextBuilder b = SharedTextBuilder.get()) {
 			int idx = 0;
 			int len = q.length();
-			if (append) b.append(getLocation());
+			if (append)
+				b.append(getLocation());
 
 			while (m.find()) {
 				int start;
@@ -382,7 +410,8 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 				}
 			}
 
-			if (idx < len) b.append(q, idx, len);
+			if (idx < len)
+				b.append(q, idx, len);
 			return Uri.parse(b.toString());
 		}
 	}
@@ -399,9 +428,11 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	private Uri getFlussonicUri(long utc, long duration) {
 		Uri u = getLocation();
 		String path = u.getEncodedPath();
-		if (path == null) return null;
+		if (path == null)
+			return null;
 		int idx = path.lastIndexOf('/');
-		if (idx < 0) return null;
+		if (idx < 0)
+			return null;
 		Uri.Builder b = new Uri.Builder();
 		b.scheme(u.getScheme());
 		b.encodedAuthority(u.getEncodedAuthority());
@@ -452,12 +483,11 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	}
 
 	int getCatchUpType() {
-		return (catchUpType != CATCHUP_TYPE_AUTO) ? catchUpType :
-				getM3uItem().getResource().getCatchupType();
+		return (catchUpType != CATCHUP_TYPE_AUTO) ? catchUpType : getM3uItem().getResource().getCatchupType();
 	}
 
 	void update(int epgId, String epgIcon, long epgStart, long epgStop, String epgTitle,
-							String epgDesc, String epgProgIcon, boolean force) {
+			String epgDesc, String epgProgIcon, boolean force) {
 		App.get().run(() -> {
 			this.epgId = epgId;
 			this.epgChIcon = epgIcon;
@@ -482,12 +512,15 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 
 	<From extends TvM3uEpgItem, To extends TvM3uEpgItem> void replace(From i, Function<From, To> convert) {
 		FutureSupplier<List<TvM3uEpgItem>> f = EPG.get(this);
-		if (f == null) return;
+		if (f == null)
+			return;
 		List<TvM3uEpgItem> l = f.peek();
-		if (l == null) return;
+		if (l == null)
+			return;
 		int idx = Collections.binarySearch(l, i);
 		TvM3uEpgItem old = (idx < 0) ? null : l.get(idx);
-		if (old != i) return;
+		if (old != i)
+			return;
 		DefaultMediaLib lib = (DefaultMediaLib) getLib();
 		TvM3uEpgItem repl;
 
@@ -513,7 +546,8 @@ public class TvM3uTrackItem extends M3uTrackItem implements StreamItem, StreamIt
 	private void notifyListeners() {
 		List<Item.ChangeListener> listeners = this.listeners;
 		if ((listeners != null) && !listeners.isEmpty()) {
-			for (Item.ChangeListener l : listeners) l.mediaItemChanged(this);
+			for (Item.ChangeListener l : listeners)
+				l.mediaItemChanged(this);
 		}
 	}
 

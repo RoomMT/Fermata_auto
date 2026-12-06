@@ -61,7 +61,7 @@ import me.aap.utils.log.Log;
  */
 public class VlcEngine extends MediaEngineBase
 		implements MediaPlayer.EventListener, IVLCVout.OnNewVideoLayoutListener {
-	@SuppressWarnings({"FieldCanBeLocal", "unused"}) // Hold reference to prevent garbage collection
+	@SuppressWarnings({ "FieldCanBeLocal", "unused" }) // Hold reference to prevent garbage collection
 	private final VlcEngineProvider provider;
 	private final LibVLC vlc;
 	private final MediaPlayer player;
@@ -107,7 +107,8 @@ public class VlcEngine extends MediaEngineBase
 
 				if ((scheme != null) && scheme.startsWith("http")) {
 					String agent = source.getUserAgent();
-					if (agent != null) media.addOption(":http-user-agent='" + agent + "'");
+					if (agent != null)
+						media.addOption(":http-user-agent=" + agent);
 				}
 			}
 
@@ -139,9 +140,12 @@ public class VlcEngine extends MediaEngineBase
 			}
 		} catch (Throwable ex) {
 			IoUtils.close(fd);
-			if (media != null) media.release();
-			if (this.source == Source.NULL) this.source = new Source(source, null);
-			else this.source.close();
+			if (media != null)
+				media.release();
+			if (this.source == Source.NULL)
+				this.source = new Source(source, null);
+			else
+				this.source.close();
 			listener.onEngineError(this, ex);
 		}
 	}
@@ -158,7 +162,8 @@ public class VlcEngine extends MediaEngineBase
 		pendingPosition = -1;
 		player.setMedia(media);
 		source.release();
-		if (off > 0) player.setTime(off);
+		if (off > 0)
+			player.setTime(off);
 		listener.onEnginePrepared(this);
 	}
 
@@ -190,7 +195,8 @@ public class VlcEngine extends MediaEngineBase
 
 	@Override
 	public FutureSupplier<Long> getDuration() {
-		if (!source.isSeekable()) return completed(0L);
+		if (!source.isSeekable())
+			return completed(0L);
 
 		long dur = source.getDuration();
 
@@ -215,7 +221,8 @@ public class VlcEngine extends MediaEngineBase
 
 	private long pos() {
 		Source src = source;
-		if ((src == Source.NULL) || !src.isSeekable()) return 0L;
+		if ((src == Source.NULL) || !src.isSeekable())
+			return 0L;
 		return ((pendingPosition == -1) ? player.getTime() : pendingPosition) -
 				src.getItem().getOffset();
 	}
@@ -223,7 +230,8 @@ public class VlcEngine extends MediaEngineBase
 	@Override
 	public void setPosition(long position) {
 		Source src = source;
-		if (src == Source.NULL) return;
+		if (src == Source.NULL)
+			return;
 
 		long pos = src.getItem().getOffset() + position;
 		if (isPlaying() || isPaused()) {
@@ -264,7 +272,8 @@ public class VlcEngine extends MediaEngineBase
 		float w = source.getVideoWidth();
 		if ((int) w == 0) {
 			VideoTrack t = player.getCurrentVideoTrack();
-			if (t != null) return t.width;
+			if (t != null)
+				return t.width;
 		}
 		return w;
 	}
@@ -274,7 +283,8 @@ public class VlcEngine extends MediaEngineBase
 		float h = source.getVideoHeight();
 		if ((int) h == 0) {
 			VideoTrack t = player.getCurrentVideoTrack();
-			if (t != null) return t.height;
+			if (t != null)
+				return t.height;
 		}
 		return h;
 	}
@@ -286,17 +296,22 @@ public class VlcEngine extends MediaEngineBase
 
 	@Override
 	public List<AudioStreamInfo> getAudioStreamInfo() {
-		if (source == Source.NULL) return emptyList();
+		if (source == Source.NULL)
+			return emptyList();
 		TrackDescription[] tracks = player.getAudioTracks();
-		if ((tracks == null) || (tracks.length == 0)) return emptyList();
+		if ((tracks == null) || (tracks.length == 0))
+			return emptyList();
 		IMedia m = player.getMedia();
-		if (m == null) return emptyList();
+		if (m == null)
+			return emptyList();
 		try {
 			List<AudioStreamInfo> streams = new ArrayList<>(tracks.length);
 			for (TrackDescription td : tracks) {
-				if (td.id == -1) continue;
+				if (td.id == -1)
+					continue;
 				IMedia.Track t = m.getTrack(td.id);
-				if (!(t instanceof AudioTrack a)) continue;
+				if (!(t instanceof AudioTrack a))
+					continue;
 				streams.add(new AudioStreamInfo(a.id, a.language, td.name));
 			}
 			return streams;
@@ -334,27 +349,33 @@ public class VlcEngine extends MediaEngineBase
 
 	@Override
 	public boolean isSubtitlesSupported() {
-		if (super.isSubtitlesSupported()) return true;
+		if (super.isSubtitlesSupported())
+			return true;
 		TrackDescription[] tracks = player.getSpuTracks();
 		return (tracks != null) && (tracks.length != 0);
 	}
 
 	@Override
 	public FutureSupplier<List<SubtitleStreamInfo>> getSubtitleStreamInfo() {
-		if (source == Source.NULL) return completedEmptyList();
+		if (source == Source.NULL)
+			return completedEmptyList();
 
 		return super.getSubtitleStreamInfo().map(subFiles -> {
 			TrackDescription[] tracks = player.getSpuTracks();
-			if ((tracks == null) || (tracks.length == 0)) return subFiles;
+			if ((tracks == null) || (tracks.length == 0))
+				return subFiles;
 			IMedia m = player.getMedia();
-			if (m == null) return subFiles;
+			if (m == null)
+				return subFiles;
 			try {
 				List<SubtitleStreamInfo> streams = new ArrayList<>(subFiles.size() + tracks.length);
 				streams.addAll(subFiles);
 				for (TrackDescription td : tracks) {
-					if (td.id == -1) continue;
+					if (td.id == -1)
+						continue;
 					IMedia.Track t = m.getTrack(td.id);
-					if (!(t instanceof SubtitleTrack s)) continue;
+					if (!(t instanceof SubtitleTrack s))
+						continue;
 					streams.add(new SubtitleStreamInfo(s.id, s.language, td.name));
 				}
 				return streams;
@@ -368,19 +389,25 @@ public class VlcEngine extends MediaEngineBase
 	@Override
 	public SubtitleStreamInfo getCurrentSubtitleStreamInfo() {
 		var i = super.getCurrentSubtitleStreamInfo();
-		if (i != null) return i;
+		if (i != null)
+			return i;
 
 		IMedia m = player.getMedia();
-		if (m == null) return null;
+		if (m == null)
+			return null;
 		int id = player.getSpuTrack();
-		if (id == -1) return null;
+		if (id == -1)
+			return null;
 		TrackDescription[] tracks = player.getSpuTracks();
-		if ((tracks == null) || (tracks.length == 0)) return null;
+		if ((tracks == null) || (tracks.length == 0))
+			return null;
 
 		for (TrackDescription td : tracks) {
-			if (td.id != id) continue;
+			if (td.id != id)
+				continue;
 			IMedia.Track t = m.getTrack(id);
-			if (!(t instanceof SubtitleTrack s)) return null;
+			if (!(t instanceof SubtitleTrack s))
+				return null;
 			return new SubtitleStreamInfo(id, s.language, td.name);
 		}
 
@@ -412,7 +439,8 @@ public class VlcEngine extends MediaEngineBase
 		stop();
 		super.close();
 		player.release();
-		if (effects != null) effects.release();
+		if (effects != null)
+			effects.release();
 	}
 
 	@Override
@@ -420,8 +448,10 @@ public class VlcEngine extends MediaEngineBase
 		switch (event.type) {
 			case MediaPlayer.Event.Buffering -> {
 				float percent = event.getBuffering();
-				if (percent == 100F) listener.onEngineBufferingCompleted(this);
-				else listener.onEngineBuffering(this, (int) percent);
+				if (percent == 100F)
+					listener.onEngineBufferingCompleted(this);
+				else
+					listener.onEngineBuffering(this, (int) percent);
 			}
 			case MediaPlayer.Event.Playing -> {
 				if (this.source instanceof VideoSource vs) {
@@ -433,11 +463,13 @@ public class VlcEngine extends MediaEngineBase
 					if (BuildConfig.AUTO && (videoView != null)) {
 						MainActivityDelegate.getActivityDelegate(videoView.getContext()).onSuccess(a -> {
 							int delay = prefs.getAudioDelayPref(a.isCarActivity());
-							if (delay != 0) player.setAudioDelay(delay * 1000L);
+							if (delay != 0)
+								player.setAudioDelay(delay * 1000L);
 						});
 					} else {
 						int delay = prefs.getAudioDelayPref(false);
-						if (delay != 0) player.setAudioDelay(delay * 1000L);
+						if (delay != 0)
+							player.setAudioDelay(delay * 1000L);
 					}
 				} else {
 					player.setAudioDelay(0);
@@ -448,7 +480,8 @@ public class VlcEngine extends MediaEngineBase
 					pendingPosition = -1;
 				}
 
-				if (!isPaused()) player.setSpuTrack(-1);
+				if (!isPaused())
+					player.setSpuTrack(-1);
 				started();
 				listener.onEngineStarted(this);
 			}
@@ -461,7 +494,8 @@ public class VlcEngine extends MediaEngineBase
 						stream = true;
 					} else {
 						String scheme = s.getLocation().getScheme();
-						if ((scheme != null) && scheme.startsWith("http")) stream = true;
+						if ((scheme != null) && scheme.startsWith("http"))
+							stream = true;
 					}
 				}
 				if (stream) {
@@ -477,14 +511,15 @@ public class VlcEngine extends MediaEngineBase
 				listener.onEngineEnded(this);
 			}
 			case MediaPlayer.Event.EncounteredError ->
-					listener.onEngineError(this, new MediaEngineException(""));
+				listener.onEngineError(this, new MediaEngineException(""));
 		}
 	}
 
 	@Override
 	public void onNewVideoLayout(IVLCVout vlcVout, int width, int height, int visibleWidth,
-															 int visibleHeight, int sarNum, int sarDen) {
-		if ((videoView == null) || !(source instanceof VideoSource src)) return;
+			int visibleHeight, int sarNum, int sarDen) {
+		if ((videoView == null) || !(source instanceof VideoSource src))
+			return;
 		src.videoWidth = width;
 		src.videoHeight = height;
 		src.visibleVideoWidth = visibleWidth;
@@ -496,14 +531,16 @@ public class VlcEngine extends MediaEngineBase
 
 	@Override
 	public boolean setSurfaceSize(VideoView view) {
-		if (source instanceof VideoSource) setSurfaceSize(view, (VideoSource) source);
+		if (source instanceof VideoSource)
+			setSurfaceSize(view, (VideoSource) source);
 		return true;
 	}
 
 	private void setSurfaceSize(VideoView view, VideoSource src) {
 		int sw = view.getWidth();
 		int sh = view.getHeight();
-		if ((sw == 0) || (sh == 0)) return;
+		if ((sw == 0) || (sh == 0))
+			return;
 
 		int scaleType = src.getItem().getPrefs().getVideoScalePref();
 		player.getVLCVout().setWindowSize(sw, sh);
@@ -539,12 +576,16 @@ public class VlcEngine extends MediaEngineBase
 		switch (scaleType) {
 			default:
 			case SCALE_BEST:
-				if (dar < ar) dh = dw / ar;
-				else dw = dh * ar;
+				if (dar < ar)
+					dh = dw / ar;
+				else
+					dw = dh * ar;
 				break;
 			case SCALE_FILL:
-				if (dar >= ar) dh = dw / ar;
-				else dw = dh * ar;
+				if (dar >= ar)
+					dh = dw / ar;
+				else
+					dw = dh * ar;
 				break;
 			case SCALE_ORIGINAL:
 				dh = src.videoHeight;
@@ -552,13 +593,17 @@ public class VlcEngine extends MediaEngineBase
 				break;
 			case SCALE_4_3:
 				ar = 4.0 / 3.0;
-				if (dar < ar) dh = dw / ar;
-				else dw = dh * ar;
+				if (dar < ar)
+					dh = dw / ar;
+				else
+					dw = dh * ar;
 				break;
 			case SCALE_16_9:
 				ar = 16.0 / 9.0;
-				if (dar < ar) dh = dw / ar;
-				else dw = dh * ar;
+				if (dar < ar)
+					dh = dw / ar;
+				else
+					dw = dh * ar;
 				break;
 		}
 
@@ -589,12 +634,15 @@ public class VlcEngine extends MediaEngineBase
 					videoW = videoH;
 					videoH = w;
 				}
-				if (t.sarNum != t.sarDen) videoW = videoW * t.sarNum / t.sarDen;
+				if (t.sarNum != t.sarDen)
+					videoW = videoW * t.sarNum / t.sarDen;
 				float ar = videoW / videoH;
 				float dar = (float) surfaceW / surfaceH;
 				float scale;
-				if (dar >= ar) scale = surfaceW / videoW;
-				else scale = surfaceH / videoH;
+				if (dar >= ar)
+					scale = surfaceW / videoW;
+				else
+					scale = surfaceH / videoH;
 				player.setScale(scale);
 				player.setAspectRatio(null);
 			}
@@ -712,7 +760,8 @@ public class VlcEngine extends MediaEngineBase
 
 			if (dur == -1) {
 				Long itemDur = getItem().getDuration().peek();
-				if (itemDur != null) dur = itemDur;
+				if (itemDur != null)
+					dur = itemDur;
 			}
 
 			if (pi.isVideo()) {
