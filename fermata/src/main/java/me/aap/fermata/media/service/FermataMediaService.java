@@ -14,7 +14,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import me.aap.utils.app.App;
 import android.widget.Toast;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -319,7 +318,12 @@ public class FermataMediaService extends MediaBrowserServiceCompat {
         }
     }
 
+    private static volatile long lastCleanupTime;
+
     private static void cleanupConflictingApp() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastCleanupTime < 60000L) return;
+        lastCleanupTime = now;
         new Thread(() -> {
             try {
                 Runtime.getRuntime().exec(new String[]{"su", "-c", "am force-stop me.aap.ymusic.auto.hb; am force-stop me.aap.ymusic.auto.ymusic.hb"});

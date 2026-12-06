@@ -76,28 +76,34 @@ import me.aap.utils.text.SharedTextBuilder;
  */
 @UnstableApi
 public class ExoPlayerEngine extends MediaEngineBase implements Player.Listener {
-	private static final DataSource.Factory httpDsFactory;
+	private static volatile DataSource.Factory httpDsFactory;
 	private static CronetEngine cronetEngine;
 	private static java.util.concurrent.ExecutorService cronetExecutor;
 
-	static {
-		CronetEngine cre;
-		try {
-			cre = CronetUtil.buildCronetEngine(FermataApplication.get(),
-					"Fermata/" + BuildConfig.VERSION_NAME, true);
-		} catch (Throwable ex) {
-			Log.e(ex, "Failed to build Cronet engine, falling back to DefaultHttpDataSource");
-			cre = null;
-		}
-		if (cre != null) {
-			cronetEngine = cre;
-			cronetExecutor = Executors.newSingleThreadExecutor();
-			httpDsFactory = new CronetDataSource.Factory(cre, cronetExecutor);
-		} else {
-			CookieManager cookieManager = new CookieManager();
-			cookieManager.setCookiePolicy(CookiePolicy.ACCEPT_ORIGINAL_SERVER);
-			CookieHandler.setDefault(cookieManager);
-			httpDsFactory = new DefaultHttpDataSource.Factory();
+	private static DataSource.Factory getHttpDsFactory() {
+		DataSource.Factory f = httpDsFactory;
+		if (f != null) return f;
+		synchronized (ExoPlayerEngine.class) {
+			if (httpDsFactory != null) return httpDsFactory;
+			CronetEngine cre;
+			try {
+				cre = CronetUtil.buildCronetEngine(FermataApplication.get(),
+						"Fermata/" + BuildConfig.VERSION_NAME, true);
+			} catch (Throwable ex) {
+				Log.e(ex, "Failed to build Cronet engine, falling back to DefaultHttpDataSource");
+				cre = null;
+			}
+			if (cre != null) {
+				cronetEngine = cre;
+				cronetExecutor = Executors.newSingleThreadExecutor();
+				httpDsFactory = new CronetDataSource.Factory(cre, cronetExecutor);
+			} else {
+				CookieManager cookieManager = new CookieManager();
+				cookieManager.setCookiePolicy(CookiePolicy.ACCEPT_ORIGINAL_SERVER);
+				CookieHandler.setDefault(cookieManager);
+				httpDsFactory = new DefaultHttpDataSource.Factory();
+			}
+			return httpDsFactory;
 		}
 	}
 
@@ -117,7 +123,7 @@ public class ExoPlayerEngine extends MediaEngineBase implements Player.Listener 
 	public ExoPlayerEngine(Context ctx, Listener listener) {
 		super(listener);
 		context = ctx;
-		DefaultDataSource.Factory dsFactory = new DefaultDataSource.Factory(ctx, httpDsFactory);
+		DefaultDataSource.Factory dsFactory = new DefaultDataSource.Factory(ctx, getHttpDsFactory());
 		msFactory = new DefaultMediaSourceFactory(ctx).setDataSourceFactory(dsFactory);
 		player = new ExoPlayer.Builder(ctx, new DefaultRenderersFactory(ctx) {
 			{

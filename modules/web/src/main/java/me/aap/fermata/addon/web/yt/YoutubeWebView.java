@@ -288,8 +288,12 @@ public class YoutubeWebView extends FermataWebView {
 
     @Override
     public void onPause() {
-        super.onResume();
-        resumeTimers();
+        if ((getAddon() != null) && getAddon().pauseOnLeave()) {
+            super.onPause();
+        } else {
+            super.onResume();
+            resumeTimers();
+        }
         cancelFullScreenRequest();
     }
 
@@ -524,7 +528,7 @@ public class YoutubeWebView extends FermataWebView {
                 "    var levels = p.getAvailableQualityLevels();\n" +
                 "    if (!levels || levels.length === 0) return false;\n" +
                 "    var best = null;\n" +
-                "    var order = ['medium', 'small', 'large', 'tiny', 'hd720'. 'auto'];\n" +
+                "    var order = ['large', 'medium', 'small', 'tiny', 'hd720', 'auto'];\n" +
                 "    for (var j = 0; j < order.length; j++) {\n" +
                 "      if (levels.indexOf(order[j]) !== -1) {\n" +
                 "        best = order[j];\n" +
@@ -573,7 +577,8 @@ public class YoutubeWebView extends FermataWebView {
 
     private void exec(String js) {
         resumeTimers();
-        mainHandler.post(() -> loadUrl(js));
+        final String script = js.startsWith("javascript:") ? js.substring("javascript:".length()) : js;
+        mainHandler.post(() -> evaluateJavascript(script, null));
     }
 
     void play() {
@@ -742,8 +747,6 @@ public class YoutubeWebView extends FermataWebView {
                 + "    }\n"
                 + "  }\n"
                 + "}\n"
-                + "window.addEventListener('popstate', checkFermataNav);\n"
-                + "window.addEventListener('yt-navigate-finish', checkFermataNav);\n"
                 + "if (!window.__fermataFullScreen) {\n"
                 + "  window.__fermataFullScreen = true;\n"
                 + "  document.addEventListener('fullscreenchange', function() {\n"
@@ -751,13 +754,19 @@ public class YoutubeWebView extends FermataWebView {
                 + "    " + JS_EVENT + "(" + JS_FULL_SCREEN + ", e ? e.tagName : null);\n"
                 + "  });\n"
                 + "}\n"
-                + "function findVideo(){\n"
-                + "  checkFermataNav();\n"
-                + "  var video=document.querySelectorAll('video');\n"
-                + "  video.forEach(attachVideoListeners);\n"
-                + "  setTimeout(findVideo,1000);\n"
-                + "}\n"
-                + "findVideo();");
+                + "if (!window.__fermataListenersInstalled) {\n"
+                + "  window.__fermataListenersInstalled = true;\n"
+                + "  window.addEventListener('popstate', checkFermataNav);\n"
+                + "  window.addEventListener('yt-navigate-finish', checkFermataNav);\n"
+                + "  (function findVideo(){\n"
+                + "    checkFermataNav();\n"
+                + "    var video=document.querySelectorAll('video');\n"
+                + "    video.forEach(attachVideoListeners);\n"
+                + "    setTimeout(findVideo,1000);\n"
+                + "  })();\n"
+                + "} else {\n"
+                + "  document.querySelectorAll('video').forEach(attachVideoListeners);\n"
+                + "}");
     }
 
     FutureSupplier<String> getVideoQualities() {

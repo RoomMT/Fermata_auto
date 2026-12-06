@@ -60,9 +60,9 @@ public class YoutubeSignalOverlayView extends View {
         @Override
         public void run() {
             if (!isMonitoring) return;
-            updateLinkSpeed();
-            checkRealInternet();
-            if (getVisibility() == View.VISIBLE) {
+            if (isShown()) {
+                updateLinkSpeed();
+                checkRealInternet();
                 invalidate();
             }
             signalHandler.postDelayed(this, 15000);
@@ -282,11 +282,9 @@ public class YoutubeSignalOverlayView extends View {
     private void checkRealInternet() {
         internetCheckExecutor.execute(() -> {
             int quality = 0;
-            try {
+            try (Socket socket = new Socket()) {
                 long startTime = System.currentTimeMillis();
-                Socket socket = new Socket();
                 socket.connect(new InetSocketAddress("8.8.8.8", 53), 2000);
-                socket.close();
                 long latency = System.currentTimeMillis() - startTime;
                 if (latency < 25) quality = 6;
                 else if (latency < 50) quality = 5;
