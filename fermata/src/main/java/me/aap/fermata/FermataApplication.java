@@ -109,48 +109,14 @@ public class FermataApplication extends NetSplitCompatApp {
 	}
 
 	public boolean isMirroringMode() {
-		return BuildConfig.AUTO && getMirroringMode() != 0;
+		return false;
 	}
 
 	public boolean isMirroringLandscape() {
-		return BuildConfig.AUTO && getMirroringMode() == 1;
+		return false;
 	}
 
 	public int getMirroringMode() {
-		return mirroringMode;
-	}
-
-	public void setMirroringMode(int mirroringMode) {
-		if (!BuildConfig.AUTO) return;
-		this.mirroringMode = mirroringMode;
-
-		if (mirroringMode == 0) {
-			if (eventService != null) {
-				unbindService(eventService);
-				eventService = null;
-			}
-		} else if (eventService == null) {
-			eventService = new ServiceConnection() {
-				@Override
-				public void onServiceConnected(ComponentName name, IBinder service) {
-					Log.d("Connected to XposedEventDispatcherService");
-				}
-
-				@Override
-				public void onServiceDisconnected(ComponentName name) {
-					Log.d("Disconnected from XposedEventDispatcherService");
-				}
-			};
-			try {
-				Log.i("Starting XposedEventDispatcherService");
-				var i = new Intent();
-				i.setComponent(
-						new ComponentName(this, "me.aap.fermata.auto" + ".XposedEventDispatcherService"));
-				bindService(i, eventService, Context.BIND_AUTO_CREATE);
-			} catch (Exception err) {
-				eventService = null;
-				Log.e(err, "Failed to bind EventDispatcherService");
-			}
-		}
+		return 0;
 	}
 }
