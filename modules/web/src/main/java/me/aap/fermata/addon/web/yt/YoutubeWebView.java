@@ -255,8 +255,10 @@ public class YoutubeWebView extends FermataWebView {
                 "  }" +
 
                 "  function fs(e) {" +
+                "    if ('webkitRequestFullscreen' in e) {" +
+                "      try { e.webkitRequestFullscreen(); return Promise.resolve(); } catch (err) {}" +
+                "    }" +
                 "    if ('requestFullscreen' in e) return e.requestFullscreen();" +
-                "    if ('webkitRequestFullscreen' in e) return Promise.resolve(e.webkitRequestFullscreen());" +
                 "    return Promise.reject('Method requestFullscreen not found in ' + e);" +
                 "  }" +
 
@@ -293,7 +295,7 @@ public class YoutubeWebView extends FermataWebView {
                 "      else if (!b) player();" +
                 "      else {" +
                 "        b.click();" +
-                "        setTimeout(function() { if (!document.fullscreenElement) player(); }, 1500);" +
+                "        setTimeout(function() { if (!document.fullscreenElement && !document.webkitFullscreenElement) player(); }, 1500);" +
                 "      }" +
                 "      return true;" +
                 "    }" +
@@ -314,7 +316,10 @@ public class YoutubeWebView extends FermataWebView {
                 "  }" +
                 "})();";
 
-        exec(JS_SMART_RESUME);
+        // BẮT BUỘC dùng loadUrl("javascript:...") thay vì evaluateJavascript() để Chromium WebView
+        // cấp transient user activation cho requestFullscreen / webkitRequestFullscreen
+        resumeTimers();
+        mainHandler.post(() -> loadUrl("javascript:" + JS_SMART_RESUME));
     }
 
 
