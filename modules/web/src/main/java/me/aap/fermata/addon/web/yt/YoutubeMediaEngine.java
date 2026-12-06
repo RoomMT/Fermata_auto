@@ -209,7 +209,9 @@ class YoutubeMediaEngine implements MediaEngine, OverlayMenu.SelectionHandler {
 
         if (cb != null)
             cb.onPause();
-			fromWeb = false;
+        if (web != null)
+            web.cancelFullScreenRequest();
+        fromWeb = false;
     }
 
     @Override

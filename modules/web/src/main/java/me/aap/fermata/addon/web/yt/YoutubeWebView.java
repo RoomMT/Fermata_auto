@@ -81,7 +81,7 @@ public class YoutubeWebView extends FermataWebView {
     // --- CẤU HÌNH WIDGET ĐO SÓNG (Độc lập trong YoutubeSignalOverlayView) ---
     private YoutubeSignalOverlayView overlayView;
 
-    private static final long FULL_SCREEN_DELAY_MS = 6000;
+    private static final long FULL_SCREEN_DELAY_MS = 8000;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -174,25 +174,41 @@ public class YoutubeWebView extends FermataWebView {
     }
 
     // =========================================================================
-    // LOGIC FULLSCREEN (HYBRID: Block Native API + Click Button)
+    // LOGIC FULLSCREEN (DELAY 8S SAU KHI PLAY HOẶC RESUME MÀN HÌNH)
     // =========================================================================
 
     private boolean isFullScreenRequested = false;
 
-    private void cancelFullScreenRequest() {
+    void cancelFullScreenRequest() {
         if (fullScreenRunnable != null) {
             fullScreenHandler.removeCallbacks(fullScreenRunnable);
             fullScreenRunnable = null;
         }
         isFullScreenRequested = false;
+        isProcessingFullScreen = false;
     }
 
     @Override
     protected boolean requestFullScreen() {
-        // Nếu đang xử lý hoặc đang trong delay thì không chạy lại nữa
-        if (isProcessingFullScreen || isFullScreenRequested)
-            return true;
+        scheduleAutoFullScreen(false);
+        return true;
+    }
 
+    /**
+     * Lên lịch tự động vào fullscreen sau đúng 8 giây (FULL_SCREEN_DELAY_MS).
+     *
+     * @param playIfPaused true khi quay lại màn hình YouTube (onResume): sau 8s nếu video đang dừng
+     *                     thì tự động play + fullscreen.
+     *                     false khi video chính bắt đầu play (thủ công hay tự động): sau 8s nếu video
+     *                     vẫn đang play thì mới vào fullscreen (không ép play nếu người dùng đã pause).
+     */
+    void scheduleAutoFullScreen(boolean playIfPaused) {
+        if (!YoutubeUrls.isVideoUrl(getUrl())) {
+            cancelFullScreenRequest();
+            return;
+        }
+
+        // Hủy timer cũ để luôn đếm lại đúng 8 giây từ thời điểm sự kiện mới nhất
         cancelFullScreenRequest();
         isFullScreenRequested = true;
 
@@ -200,27 +216,43 @@ public class YoutubeWebView extends FermataWebView {
             @Override
             public void run() {
                 isFullScreenRequested = false;
-                if (isShown() && hasWindowFocus()) {
-                    isProcessingFullScreen = true; // Đánh dấu bắt đầu thực thi JS
-                    executeRequestFullScreenJs();
-
-                    // Sau khi thực thi xong, cho phép nhận lệnh tiếp theo sau 3 giây
-                    // (để tránh các sự kiện thừa từ YouTube gọi lại)
-                    fullScreenHandler.postDelayed(() -> isProcessingFullScreen = false, 3000);
-                }
                 fullScreenRunnable = null;
+
+                // Không dùng hasWindowFocus() vì trên Android Auto (CarActivity) WebView thường không giữ window focus
+                if (!isAttachedToWindow() || (getVisibility() != View.VISIBLE) || !YoutubeUrls.isVideoUrl(getUrl())) {
+                    return;
+                }
+                FermataChromeClient chrome = getWebChromeClient();
+                if ((chrome != null) && chrome.isFullScreen()) {
+                    return;
+                }
+                // Không cắt ngang nhạc/TV đang phát nếu video đang được mở lại ở trạng thái tạm dừng trên xe
+                if (isReopeningPaused()) {
+                    return;
+                }
+
+                isProcessingFullScreen = true;
+                executeRequestFullScreenJs(playIfPaused);
+                fullScreenHandler.postDelayed(() -> isProcessingFullScreen = false, 2000);
             }
         };
 
         fullScreenHandler.postDelayed(fullScreenRunnable, FULL_SCREEN_DELAY_MS);
-        return true;
     }
 
-    private void executeRequestFullScreenJs() {
+    private void executeRequestFullScreenJs(boolean playIfPaused) {
         final boolean ytControls = (getAddon() != null) && getAddon().youtubePlayerControls();
-        final String JS_SMART_RESUME = "javascript:(function() {" +
+        final String JS_SMART_RESUME = "(function() {" +
                 "  var path = window.location.pathname;" +
                 "  if (!/^\\/(watch|shorts|live|embed)/.test(path)) return;" +
+
+                "  function isAdPlaying() {" +
+                "    var mp = document.getElementById('movie_player') || document.querySelector('.html5-video-player');" +
+                "    if (mp && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting'))) return true;" +
+                "    var adEl = document.querySelector('.ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-text, .ytp-ad-preview-container, .ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');" +
+                "    if (adEl && (adEl.offsetWidth > 0 || adEl.offsetHeight > 0)) return true;" +
+                "    return false;" +
+                "  }" +
 
                 "  function fs(e) {" +
                 "    if ('requestFullscreen' in e) return e.requestFullscreen();" +
@@ -228,16 +260,30 @@ public class YoutubeWebView extends FermataWebView {
                 "    return Promise.reject('Method requestFullscreen not found in ' + e);" +
                 "  }" +
 
-                "  function tryFullscreen() {" +
-                // Kiểm tra xem có đang chạy quảng cáo không (Ad-aware check)
-                "    var adContainer = document.querySelector('.ad-showing, .video-ads, ytd-player-legacy-desktop-watch-ads-renderer');" +
-                "    if (adContainer && adContainer.offsetParent !== null) return false;" +
+                "  var adEndedAt = 0;" +
+                "  var sawAd = false;" +
 
+                "  function tryFullscreen() {" +
+                "    if (isAdPlaying()) { sawAd = true; adEndedAt = 0; return false; }" +
+                // Nếu vừa hết quảng cáo, đợi đủ 8 giây của video chính rồi mới vào fullscreen
+                "    if (sawAd) {" +
+                "      var now = Date.now();" +
+                "      if (!adEndedAt) { adEndedAt = now; return false; }" +
+                "      if (now - adEndedAt < " + FULL_SCREEN_DELAY_MS + ") return false;" +
+                "    }" +
                 "    var v = document.querySelector('video');" +
                 "    var isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);" +
-                "    if (!v || isFull) return false;" +
+                "    if (!v || isFull || v.ended) return true;" +
 
-                // Kiểm tra video chính đã sẵn sàng chưa
+                // Nếu là chế độ onResume: video đang dừng thì ép play (và unmute nếu cần) trước khi fullscreen
+                "    if (v.paused) {" +
+                "      if (!" + playIfPaused + ") return true;" +
+                "      var mp = document.getElementById('movie_player');" +
+                "      try { if (mp && mp.unMute) mp.unMute(); } catch (e) {}" +
+                "      v.muted = false;" +
+                "      if (mp && mp.playVideo) mp.playVideo(); else v.play();" +
+                "    }" +
+
                 "    if (v.readyState >= 2) {" +
                 "      var p = " + ytControls + " && v.closest('#player-container-id');" +
                 "      var b = p && p.querySelector('button.fullscreen-icon');" +
@@ -254,22 +300,18 @@ public class YoutubeWebView extends FermataWebView {
                 "    return false;" +
                 "  }" +
 
-                // 1. Thử ngay lập tức
+                "  if (window.__fermataFsRetry) { clearInterval(window.__fermataFsRetry); window.__fermataFsRetry = null; }" +
                 "  if (!tryFullscreen()) {" +
-                // 2. Nếu không được (do ad đang chạy hoặc resume chưa kịp load), thử lại liên tục qua interval thông minh
                 "    var count = 0;" +
-                "    var retry = setInterval(function() {" +
+                "    window.__fermataFsRetry = setInterval(function() {" +
                 "      count++;" +
-                "      if (tryFullscreen() || count > 10) clearInterval(retry);" +
+                // Cho phép chờ tối đa 60s nếu đang có quảng cáo dài, hoặc 15s nếu chỉ chờ readyState
+                "      if (tryFullscreen() || (!sawAd && count >= 15) || count >= 60) {" +
+                "        clearInterval(window.__fermataFsRetry);" +
+                "        window.__fermataFsRetry = null;" +
+                "      }" +
                 "    }, 1000);" +
                 "  }" +
-
-                // 3. ÉP PLAY (Luôn thực hiện để kích hoạt âm thanh/hình ảnh sau ad)
-                "  setTimeout(function() {" +
-                "    var adContainer = document.querySelector('.ad-showing, .video-ads');" +
-                "    var v = document.querySelector('video');" +
-                "    if (v && v.paused && (!adContainer || adContainer.offsetParent === null)) v.play();" +
-                "  }, 1000);" +
                 "})();";
 
         exec(JS_SMART_RESUME);
@@ -357,8 +399,9 @@ public class YoutubeWebView extends FermataWebView {
         exec("javascript:(function(){ if(window.__fermataAudioCtx) window.__fermataAudioCtx.resume(); })()");
         if (isHomePage()) {
             onHomePage();
-        } else {
-            requestFullScreen();
+        } else if (YoutubeUrls.isVideoUrl(getUrl())) {
+            // Quay lại màn hình YouTube từ app khác: sau 8s nếu video đang dừng thì play + fullscreen
+            scheduleAutoFullScreen(true);
         }
     }
 
@@ -446,7 +489,11 @@ public class YoutubeWebView extends FermataWebView {
 
     void videoPlaying() {
         Video v = reopening;
-        if (v == null) return;
+        if (v == null) {
+            // Video chính đang play (thủ công hay tự động): đếm 8s rồi tự fullscreen
+            scheduleAutoFullScreen(false);
+            return;
+        }
         reopening = null;
         // Pausing from the page, its pause event then updates the session as any other pause does.
         // YouTube may also start a video that the page opens by itself muted: unmute it, or it would
@@ -456,6 +503,9 @@ public class YoutubeWebView extends FermataWebView {
                 "var p = document.getElementById('movie_player');\n" +
                 "try { if ((p != null) && p.unMute) p.unMute(); } catch (e) {}\n" +
                 "if (v != null) v.muted = false;");
+        if (v.playing()) {
+            scheduleAutoFullScreen(false);
+        }
     }
 
     @Override
@@ -485,7 +535,8 @@ public class YoutubeWebView extends FermataWebView {
         if (isHomeUrl(url)) {
             onHomePage();
         } else {
-            requestFullScreen();
+            // Hủy lịch cũ khi đổi video; timer 8s mới sẽ bắt đầu khi video chính thực sự play
+            cancelFullScreenRequest();
         }
     }
 
